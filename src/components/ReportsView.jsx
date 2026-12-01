@@ -201,13 +201,16 @@ export default function ReportsView({
       {/* Printable Report Sheet */}
       <div className="print-area rounded-lg border border-[#e2e3e3] bg-white p-6 sm:p-10 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#e2e3e3]">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#5c5e62]">
-              {settings.company_name || 'MUV'} • Relatório Oficial
-            </p>
-            <h2 className="mt-1 text-2xl font-semibold text-[#171a20] tracking-tight">
-              {settings.portal_subtitle || 'Sistema de Relatório de Actividades'}
-            </h2>
+          <div className="flex items-center gap-4">
+            <img src="/logo_muv.png" alt="Logo MUV" className="h-10 w-auto object-contain" />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#5c5e62]">
+                {settings.company_name || 'MUV'} • Relatório Oficial
+              </p>
+              <h2 className="mt-1 text-2xl font-semibold text-[#171a20] tracking-tight">
+                {settings.portal_subtitle || 'Sistema de Relatório de Actividades'}
+              </h2>
+            </div>
           </div>
           <div className="text-xs text-[#5c5e62] sm:text-right">
             <p>Emitido em: {new Date().toLocaleDateString('pt-PT')}</p>

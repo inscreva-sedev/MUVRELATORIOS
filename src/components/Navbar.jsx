@@ -21,26 +21,18 @@ export default function Navbar({
   return (
     <header className="no-print sticky top-0 z-40 h-14 w-full bg-white/95 backdrop-blur-md border-b border-[#e2e3e3]">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-8">
-        {/* Left Wordmark — Tesla-style tracked uppercase logo */}
+        {/* Left Wordmark — MUV Logo */}
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
           className="flex items-center gap-2.5 text-left group cursor-pointer"
           title="Ir para o Painel"
         >
-          <svg
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            className="text-[#171a20] transition-transform duration-200 group-hover:scale-105"
-          >
-            <path
-              d="M3 6.5C7.5 4.8 16.5 4.8 21 6.5L19.5 9.2C15.8 7.9 8.2 7.9 4.5 9.2L3 6.5Z"
-              fill="currentColor"
-            />
-            <path d="M10.7 9.8H13.3L12 20L10.7 9.8Z" fill="currentColor" />
-          </svg>
+          <img
+            src="/logo_muv.png"
+            alt={companyName || 'MUV'}
+            className="h-7 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
+          />
           <span className="text-[15px] font-semibold uppercase tracking-[0.38em] text-[#171a20]">
             {companyName || 'MUV'}
           </span>
