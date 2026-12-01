@@ -1,0 +1,815 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  connectDb,
+  getDb,
+  getNextSequence,
+  getStorageInfo,
+  store,
+  DEFAULT_SETTINGS,
+  seedDefaults,
+} from './db.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const distDir = path.join(__dirname, '..', 'dist');
+const PORT = Number(process.env.PORT || 3001);
+
+const ALLOWED_STATUSES = new Set(['concluida', 'em_progresso', 'pendente', 'em_revisao']);
+const ALLOWED_PRIORITIES = new Set(['baixa', 'normal', 'alta', 'critica']);
+const ALLOWED_COLLAB_STATUS = new Set(['ativo', 'ferias', 'inativo']);
+const ALLOWED_PROJECT_STATUS = new Set(['ativo', 'planeado', 'concluido', 'pausado']);
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 2 * 1024 * 1024) {
+        reject(new Error('Payload demasiado grande'));
+      }
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('JSON inválido'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function parseId(segment) {
+  const num = Number(segment);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+async function getSettingsMap() {
+  const rows = await store('settings').findAll();
+  const map = { ...DEFAULT_SETTINGS };
+  for (const row of rows) {
+    map[row.key] = row.value;
+  }
+  return map;
+}
+
+async function enrichActivities(rawActivities) {
+  const [collaborators, departments, projects, categories] = await Promise.all([
+    store('collaborators').findAll(),
+    store('departments').findAll(),
+    store('projects').findAll(),
+    store('categories').findAll(),
+  ]);
+
+  const collabMap = new Map(collaborators.map((c) => [c.id, c]));
+  const deptMap = new Map(departments.map((d) => [d.id, d]));
+  const projMap = new Map(projects.map((p) => [p.id, p]));
+  const catMap = new Map(categories.map((cat) => [cat.id, cat]));
+
+  return rawActivities.map((a) => {
+    const c = collabMap.get(a.collaborator_id);
+    const d = c?.department_id ? deptMap.get(c.department_id) : null;
+    const p = a.project_id ? projMap.get(a.project_id) : null;
+    const cat = a.category_id ? catMap.get(a.category_id) : null;
+    return {
+      ...a,
+      collaborator_name: c?.name || 'Desconhecido',
+      collaborator_role: c?.role || '',
+      collaborator_color: c?.avatar_color || '#3E6AE1',
+      department_name: d?.name || null,
+      project_name: p?.name || null,
+      project_code: p?.code || null,
+      category_name: cat?.name || null,
+      category_color: cat?.color || null,
+    };
+  });
+}
+
+function serveStatic(req, res, pathname) {
+  if (!fs.existsSync(distDir)) {
+    return false;
+  }
+  const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
+  let filePath = path.join(distDir, safePath === '/' ? 'index.html' : safePath);
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(distDir, 'index.html');
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const mimeMap = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.json': 'application/json',
+  };
+  res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream' });
+  fs.createReadStream(filePath).pipe(res);
+  return true;
+}
+
+function handleMongoError(res, err) {
+  if (err?.code === 11000) {
+    return sendJson(res, 409, {
+      error: 'Já existe um registo com esse identificador único (nome, código ou email).',
+    });
+  }
+  console.error('API Error:', err);
+  return sendJson(res, 500, { error: 'Erro interno do servidor.' });
+}
+
+export function createServer() {
+  return http.createServer(async (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
+      return res.end();
+    }
+
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const pathname = url.pathname;
+
+    if (!pathname.startsWith('/api')) {
+      if (serveStatic(req, res, pathname)) return;
+      return sendJson(res, 404, { error: 'Rota não encontrada' });
+    }
+
+    try {
+      // Health
+      if (req.method === 'GET' && pathname === '/api/health') {
+        await getDb().command({ ping: 1 });
+        return sendJson(res, 200, {
+          ok: true,
+          database: 'mongodb',
+          storage: getStorageInfo(),
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      // Dashboard summary
+      if (req.method === 'GET' && pathname === '/api/dashboard') {
+        const period = url.searchParams.get('period') || '30d';
+        let days = 30;
+        if (period === '7d') days = 7;
+        else if (period === '90d') days = 90;
+        else if (period === 'all') days = 3650;
+
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - days);
+        const cutoffIso = cutoff.toISOString().slice(0, 10);
+
+        const [activities, collaborators, departments, categories] = await Promise.all([
+          store('activities').findAll({ activity_date: { $gte: cutoffIso } }),
+          store('collaborators').findAll(),
+          store('departments').findAll(),
+          store('categories').findAll(),
+        ]);
+
+        const totalActivities = activities.length;
+        const totalHours = activities.reduce((sum, a) => sum + Number(a.hours || 0), 0);
+        const completedCount = activities.filter((a) => a.status === 'concluida').length;
+        const inProgressCount = activities.filter((a) => a.status === 'em_progresso').length;
+        const pendingCount = activities.filter((a) => a.status === 'pendente').length;
+        const reviewCount = activities.filter((a) => a.status === 'em_revisao').length;
+        const activeCollaborators = collaborators.filter((c) => c.status === 'ativo').length;
+
+        const deptMap = new Map(departments.map((d) => [d.id, d]));
+
+        const byCollaborator = collaborators
+          .map((c) => {
+            const cActs = activities.filter((a) => a.collaborator_id === c.id);
+            return {
+              id: c.id,
+              name: c.name,
+              role: c.role,
+              avatar_color: c.avatar_color,
+              weekly_target_hours: c.weekly_target_hours,
+              department_name: c.department_id ? deptMap.get(c.department_id)?.name || null : null,
+              activity_count: cActs.length,
+              total_hours: cActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+              completed_count: cActs.filter((a) => a.status === 'concluida').length,
+            };
+          })
+          .sort((a, b) => b.total_hours - a.total_hours || a.name.localeCompare(b.name));
+
+        const byCategory = categories
+          .map((cat) => {
+            const catActs = activities.filter((a) => a.category_id === cat.id);
+            return {
+              id: cat.id,
+              name: cat.name,
+              color: cat.color,
+              activity_count: catActs.length,
+              total_hours: catActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+            };
+          })
+          .sort((a, b) => b.total_hours - a.total_hours);
+
+        const byDepartment = departments
+          .map((d) => {
+            const deptCollabIds = new Set(
+              collaborators.filter((c) => c.department_id === d.id).map((c) => c.id)
+            );
+            const dActs = activities.filter((a) => deptCollabIds.has(a.collaborator_id));
+            return {
+              id: d.id,
+              name: d.name,
+              code: d.code,
+              color: d.color,
+              activity_count: dActs.length,
+              total_hours: dActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+            };
+          })
+          .sort((a, b) => b.total_hours - a.total_hours);
+
+        const trendMap = new Map();
+        for (const a of activities) {
+          const entry = trendMap.get(a.activity_date) || { date: a.activity_date, count: 0, hours: 0 };
+          entry.count += 1;
+          entry.hours += Number(a.hours || 0);
+          trendMap.set(a.activity_date, entry);
+        }
+        const dailyTrend = Array.from(trendMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+
+        return sendJson(res, 200, {
+          period,
+          totals: {
+            total_activities: totalActivities,
+            total_hours: totalHours,
+            completed_count: completedCount,
+            in_progress_count: inProgressCount,
+            pending_count: pendingCount,
+            review_count: reviewCount,
+            active_collaborators: activeCollaborators,
+            completion_rate:
+              totalActivities > 0 ? Math.round((completedCount / totalActivities) * 100) : 0,
+          },
+          by_collaborator: byCollaborator,
+          by_category: byCategory,
+          by_department: byDepartment,
+          daily_trend: dailyTrend,
+        });
+      }
+
+      // ================= ACTIVITIES =================
+      if (pathname === '/api/activities' && req.method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const collaboratorId = url.searchParams.get('collaborator_id');
+        const projectId = url.searchParams.get('project_id');
+        const categoryId = url.searchParams.get('category_id');
+        const status = url.searchParams.get('status');
+        const priority = url.searchParams.get('priority');
+        const dateFrom = url.searchParams.get('date_from');
+        const dateTo = url.searchParams.get('date_to');
+
+        const query = {};
+        if (collaboratorId) query.collaborator_id = Number(collaboratorId);
+        if (projectId) query.project_id = Number(projectId);
+        if (categoryId) query.category_id = Number(categoryId);
+        if (status) query.status = status;
+        if (priority) query.priority = priority;
+        if (dateFrom || dateTo) {
+          query.activity_date = {};
+          if (dateFrom) query.activity_date.$gte = dateFrom;
+          if (dateTo) query.activity_date.$lte = dateTo;
+        }
+
+        const raw = await store('activities').findAll(query, { activity_date: -1, id: -1 });
+
+        let enriched = await enrichActivities(raw);
+        if (q) {
+          enriched = enriched.filter(
+            (a) =>
+              a.title.toLowerCase().includes(q) ||
+              (a.description || '').toLowerCase().includes(q) ||
+              (a.deliverable || '').toLowerCase().includes(q) ||
+              (a.collaborator_name || '').toLowerCase().includes(q)
+          );
+        }
+
+        return sendJson(res, 200, enriched);
+      }
+
+      if (pathname === '/api/activities' && req.method === 'POST') {
+        const body = await readBody(req);
+        const title = String(body.title || '').trim();
+        const collaboratorId = Number(body.collaborator_id);
+        const activityDate = String(body.activity_date || '').trim();
+        const hours = Number(body.hours);
+        const status = body.status || 'concluida';
+        const priority = body.priority || 'normal';
+
+        if (!title) return sendJson(res, 400, { error: 'O título da actividade é obrigatório.' });
+        if (!collaboratorId) return sendJson(res, 400, { error: 'Seleccione um colaborador.' });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(activityDate)) {
+          return sendJson(res, 400, { error: 'Data inválida (formato esperado YYYY-MM-DD).' });
+        }
+        if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
+          return sendJson(res, 400, { error: 'As horas devem estar entre 0.25 e 24.' });
+        }
+        if (!ALLOWED_STATUSES.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+        if (!ALLOWED_PRIORITIES.has(priority)) return sendJson(res, 400, { error: 'Prioridade inválida.' });
+
+        const collabExists = await store('collaborators').findOne({ id: collaboratorId });
+        if (!collabExists) {
+          return sendJson(res, 400, { error: 'Colaborador não encontrado.' });
+        }
+
+        const id = await getNextSequence('activities');
+        const now = new Date().toISOString();
+        const doc = {
+          id,
+          title,
+          description: String(body.description || '').trim(),
+          collaborator_id: collaboratorId,
+          project_id: body.project_id ? Number(body.project_id) : null,
+          category_id: body.category_id ? Number(body.category_id) : null,
+          activity_date: activityDate,
+          hours,
+          status,
+          priority,
+          location: String(body.location || 'Presencial').trim(),
+          deliverable: String(body.deliverable || '').trim(),
+          notes: String(body.notes || '').trim(),
+          created_at: now,
+          updated_at: now,
+        };
+
+        await store('activities').insertOne(doc);
+        const [enriched] = await enrichActivities([doc]);
+        return sendJson(res, 201, enriched);
+      }
+
+      if (pathname === '/api/activities/bulk-status' && req.method === 'POST') {
+        const body = await readBody(req);
+        const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter((n) => n > 0) : [];
+        const status = body.status;
+        if (!ids.length) return sendJson(res, 400, { error: 'Nenhum registo seleccionado.' });
+        if (!ALLOWED_STATUSES.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+
+        await store('activities').updateMany(
+          { id: { $in: ids } },
+          { status, updated_at: new Date().toISOString() }
+        );
+        return sendJson(res, 200, { updated: ids.length, status });
+      }
+
+      const actMatch = pathname.match(/^\/api\/activities\/(\d+)$/);
+      if (actMatch) {
+        const id = parseId(actMatch[1]);
+        if (!id) return sendJson(res, 400, { error: 'ID inválido.' });
+
+        if (req.method === 'PUT') {
+          const existing = await store('activities').findOne({ id });
+          if (!existing) return sendJson(res, 404, { error: 'Actividade não encontrada.' });
+
+          const body = await readBody(req);
+          const title = String(body.title || '').trim();
+          const collaboratorId = Number(body.collaborator_id);
+          const activityDate = String(body.activity_date || '').trim();
+          const hours = Number(body.hours);
+          const status = body.status || 'concluida';
+          const priority = body.priority || 'normal';
+
+          if (!title) return sendJson(res, 400, { error: 'O título da actividade é obrigatório.' });
+          if (!collaboratorId) return sendJson(res, 400, { error: 'Seleccione um colaborador.' });
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(activityDate)) {
+            return sendJson(res, 400, { error: 'Data inválida.' });
+          }
+          if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
+            return sendJson(res, 400, { error: 'As horas devem estar entre 0.25 e 24.' });
+          }
+          if (!ALLOWED_STATUSES.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+          if (!ALLOWED_PRIORITIES.has(priority)) return sendJson(res, 400, { error: 'Prioridade inválida.' });
+
+          const updated = await store('activities').findOneAndUpdate(
+            { id },
+            {
+              title,
+              description: String(body.description || '').trim(),
+              collaborator_id: collaboratorId,
+              project_id: body.project_id ? Number(body.project_id) : null,
+              category_id: body.category_id ? Number(body.category_id) : null,
+              activity_date: activityDate,
+              hours,
+              status,
+              priority,
+              location: String(body.location || 'Presencial').trim(),
+              deliverable: String(body.deliverable || '').trim(),
+              notes: String(body.notes || '').trim(),
+              updated_at: new Date().toISOString(),
+            }
+          );
+          return sendJson(res, 200, updated);
+        }
+
+        if (req.method === 'DELETE') {
+          const result = await store('activities').deleteOne({ id });
+          if (result.deletedCount === 0) {
+            return sendJson(res, 404, { error: 'Actividade não encontrada.' });
+          }
+          return sendJson(res, 200, { deleted: id });
+        }
+      }
+
+      const actStatusMatch = pathname.match(/^\/api\/activities\/(\d+)\/status$/);
+      if (actStatusMatch && req.method === 'PATCH') {
+        const id = parseId(actStatusMatch[1]);
+        const body = await readBody(req);
+        if (!id || !ALLOWED_STATUSES.has(body.status)) {
+          return sendJson(res, 400, { error: 'ID ou estado inválido.' });
+        }
+        const result = await store('activities').updateOne(
+          { id },
+          { $set: { status: body.status, updated_at: new Date().toISOString() } }
+        );
+        if (result.matchedCount === 0) {
+          return sendJson(res, 404, { error: 'Actividade não encontrada.' });
+        }
+        return sendJson(res, 200, { id, status: body.status });
+      }
+
+      // ================= COLLABORATORS =================
+      if (pathname === '/api/collaborators' && req.method === 'GET') {
+        const [collaborators, departments, activities] = await Promise.all([
+          store('collaborators').findAll({}, { name: 1 }),
+          store('departments').findAll(),
+          store('activities').findAll(),
+        ]);
+        const deptMap = new Map(departments.map((d) => [d.id, d]));
+
+        const enriched = collaborators.map((c) => {
+          const dept = c.department_id ? deptMap.get(c.department_id) : null;
+          const cActs = activities.filter((a) => a.collaborator_id === c.id);
+          const dates = cActs.map((a) => a.activity_date).sort();
+          return {
+            ...c,
+            department_name: dept?.name || null,
+            department_code: dept?.code || null,
+            activity_count: cActs.length,
+            total_hours: cActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+            last_activity_date: dates.length ? dates[dates.length - 1] : null,
+          };
+        });
+        return sendJson(res, 200, enriched);
+      }
+
+      if (pathname === '/api/collaborators' && req.method === 'POST') {
+        const body = await readBody(req);
+        const name = String(body.name || '').trim();
+        const email = String(body.email || '').trim().toLowerCase();
+        const role = String(body.role || '').trim();
+        const status = body.status || 'ativo';
+        const weeklyTarget = Number(body.weekly_target_hours ?? 40);
+
+        if (!name || !email || !role) {
+          return sendJson(res, 400, { error: 'Nome, email e função são obrigatórios.' });
+        }
+        if (!ALLOWED_COLLAB_STATUS.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+
+        const id = await getNextSequence('collaborators');
+        const doc = {
+          id,
+          name,
+          email,
+          role,
+          department_id: body.department_id ? Number(body.department_id) : null,
+          weekly_target_hours: Number.isFinite(weeklyTarget) && weeklyTarget > 0 ? weeklyTarget : 40,
+          status,
+          avatar_color: String(body.avatar_color || '#3E6AE1'),
+          phone: String(body.phone || '').trim(),
+          created_at: new Date().toISOString(),
+        };
+        await store('collaborators').insertOne(doc);
+        return sendJson(res, 201, doc);
+      }
+
+      const collabMatch = pathname.match(/^\/api\/collaborators\/(\d+)$/);
+      if (collabMatch) {
+        const id = parseId(collabMatch[1]);
+        if (!id) return sendJson(res, 400, { error: 'ID inválido.' });
+
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          const name = String(body.name || '').trim();
+          const email = String(body.email || '').trim().toLowerCase();
+          const role = String(body.role || '').trim();
+          const status = body.status || 'ativo';
+          const weeklyTarget = Number(body.weekly_target_hours ?? 40);
+
+          if (!name || !email || !role) {
+            return sendJson(res, 400, { error: 'Nome, email e função são obrigatórios.' });
+          }
+          if (!ALLOWED_COLLAB_STATUS.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+
+          const updated = await store('collaborators').findOneAndUpdate(
+            { id },
+            {
+              name,
+              email,
+              role,
+              department_id: body.department_id ? Number(body.department_id) : null,
+              weekly_target_hours: Number.isFinite(weeklyTarget) && weeklyTarget > 0 ? weeklyTarget : 40,
+              status,
+              avatar_color: String(body.avatar_color || '#3E6AE1'),
+              phone: String(body.phone || '').trim(),
+            }
+          );
+          if (!updated) return sendJson(res, 404, { error: 'Colaborador não encontrado.' });
+          return sendJson(res, 200, updated);
+        }
+
+        if (req.method === 'DELETE') {
+          const result = await store('collaborators').deleteOne({ id });
+          if (result.deletedCount === 0) {
+            return sendJson(res, 404, { error: 'Colaborador não encontrado.' });
+          }
+          await store('activities').deleteMany({ collaborator_id: id });
+          return sendJson(res, 200, { deleted: id });
+        }
+      }
+
+      // ================= DEPARTMENTS =================
+      if (pathname === '/api/departments' && req.method === 'GET') {
+        const [departments, collaborators] = await Promise.all([
+          store('departments').findAll({}, { name: 1 }),
+          store('collaborators').findAll(),
+        ]);
+        const enriched = departments.map((d) => ({
+          ...d,
+          collaborator_count: collaborators.filter((c) => c.department_id === d.id).length,
+        }));
+        return sendJson(res, 200, enriched);
+      }
+
+      if (pathname === '/api/departments' && req.method === 'POST') {
+        const body = await readBody(req);
+        const name = String(body.name || '').trim();
+        const code = String(body.code || '').trim().toUpperCase();
+        if (!name || !code) return sendJson(res, 400, { error: 'Nome e código são obrigatórios.' });
+
+        const id = await getNextSequence('departments');
+        const doc = {
+          id,
+          name,
+          code,
+          manager_name: String(body.manager_name || '').trim(),
+          color: String(body.color || '#3E6AE1'),
+          created_at: new Date().toISOString(),
+        };
+        await store('departments').insertOne(doc);
+        return sendJson(res, 201, doc);
+      }
+
+      const deptMatch = pathname.match(/^\/api\/departments\/(\d+)$/);
+      if (deptMatch) {
+        const id = parseId(deptMatch[1]);
+        if (!id) return sendJson(res, 400, { error: 'ID inválido.' });
+
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          const name = String(body.name || '').trim();
+          const code = String(body.code || '').trim().toUpperCase();
+          if (!name || !code) return sendJson(res, 400, { error: 'Nome e código são obrigatórios.' });
+
+          const updated = await store('departments').findOneAndUpdate(
+            { id },
+            {
+              name,
+              code,
+              manager_name: String(body.manager_name || '').trim(),
+              color: String(body.color || '#3E6AE1'),
+            }
+          );
+          if (!updated) return sendJson(res, 404, { error: 'Departamento não encontrado.' });
+          return sendJson(res, 200, updated);
+        }
+
+        if (req.method === 'DELETE') {
+          const result = await store('departments').deleteOne({ id });
+          if (result.deletedCount === 0) {
+            return sendJson(res, 404, { error: 'Departamento não encontrado.' });
+          }
+          await store('collaborators').updateMany({ department_id: id }, { department_id: null });
+          return sendJson(res, 200, { deleted: id });
+        }
+      }
+
+      // ================= CATEGORIES =================
+      if (pathname === '/api/categories' && req.method === 'GET') {
+        const [categories, activities] = await Promise.all([
+          store('categories').findAll({}, { name: 1 }),
+          store('activities').findAll(),
+        ]);
+        const enriched = categories.map((cat) => ({
+          ...cat,
+          activity_count: activities.filter((a) => a.category_id === cat.id).length,
+        }));
+        return sendJson(res, 200, enriched);
+      }
+
+      if (pathname === '/api/categories' && req.method === 'POST') {
+        const body = await readBody(req);
+        const name = String(body.name || '').trim();
+        if (!name) return sendJson(res, 400, { error: 'Nome da categoria é obrigatório.' });
+
+        const id = await getNextSequence('categories');
+        const doc = {
+          id,
+          name,
+          color: String(body.color || '#171A20'),
+          billable_default: body.billable_default ? 1 : 0,
+          created_at: new Date().toISOString(),
+        };
+        await store('categories').insertOne(doc);
+        return sendJson(res, 201, doc);
+      }
+
+      const catMatch = pathname.match(/^\/api\/categories\/(\d+)$/);
+      if (catMatch) {
+        const id = parseId(catMatch[1]);
+        if (!id) return sendJson(res, 400, { error: 'ID inválido.' });
+
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          const name = String(body.name || '').trim();
+          if (!name) return sendJson(res, 400, { error: 'Nome da categoria é obrigatório.' });
+
+          const updated = await store('categories').findOneAndUpdate(
+            { id },
+            {
+              name,
+              color: String(body.color || '#171A20'),
+              billable_default: body.billable_default ? 1 : 0,
+            }
+          );
+          if (!updated) return sendJson(res, 404, { error: 'Categoria não encontrada.' });
+          return sendJson(res, 200, updated);
+        }
+
+        if (req.method === 'DELETE') {
+          const result = await store('categories').deleteOne({ id });
+          if (result.deletedCount === 0) {
+            return sendJson(res, 404, { error: 'Categoria não encontrada.' });
+          }
+          await store('activities').updateMany({ category_id: id }, { category_id: null });
+          return sendJson(res, 200, { deleted: id });
+        }
+      }
+
+      // ================= PROJECTS =================
+      if (pathname === '/api/projects' && req.method === 'GET') {
+        const [projects, activities] = await Promise.all([
+          store('projects').findAll({}, { name: 1 }),
+          store('activities').findAll(),
+        ]);
+        const enriched = projects.map((p) => {
+          const pActs = activities.filter((a) => a.project_id === p.id);
+          return {
+            ...p,
+            activity_count: pActs.length,
+            logged_hours: pActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+          };
+        });
+        return sendJson(res, 200, enriched);
+      }
+
+      if (pathname === '/api/projects' && req.method === 'POST') {
+        const body = await readBody(req);
+        const code = String(body.code || '').trim().toUpperCase();
+        const name = String(body.name || '').trim();
+        const status = body.status || 'ativo';
+        if (!code || !name) return sendJson(res, 400, { error: 'Código e nome do projecto são obrigatórios.' });
+        if (!ALLOWED_PROJECT_STATUS.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+
+        const id = await getNextSequence('projects');
+        const doc = {
+          id,
+          code,
+          name,
+          client: String(body.client || '').trim(),
+          status,
+          budget_hours: Number(body.budget_hours) > 0 ? Number(body.budget_hours) : 160,
+          created_at: new Date().toISOString(),
+        };
+        await store('projects').insertOne(doc);
+        return sendJson(res, 201, doc);
+      }
+
+      const projMatch = pathname.match(/^\/api\/projects\/(\d+)$/);
+      if (projMatch) {
+        const id = parseId(projMatch[1]);
+        if (!id) return sendJson(res, 400, { error: 'ID inválido.' });
+
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          const code = String(body.code || '').trim().toUpperCase();
+          const name = String(body.name || '').trim();
+          const status = body.status || 'ativo';
+          if (!code || !name) return sendJson(res, 400, { error: 'Código e nome do projecto são obrigatórios.' });
+          if (!ALLOWED_PROJECT_STATUS.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+
+          const updated = await store('projects').findOneAndUpdate(
+            { id },
+            {
+              code,
+              name,
+              client: String(body.client || '').trim(),
+              status,
+              budget_hours: Number(body.budget_hours) > 0 ? Number(body.budget_hours) : 160,
+            }
+          );
+          if (!updated) return sendJson(res, 404, { error: 'Projecto não encontrado.' });
+          return sendJson(res, 200, updated);
+        }
+
+        if (req.method === 'DELETE') {
+          const result = await store('projects').deleteOne({ id });
+          if (result.deletedCount === 0) {
+            return sendJson(res, 404, { error: 'Projecto não encontrado.' });
+          }
+          await store('activities').updateMany({ project_id: id }, { project_id: null });
+          return sendJson(res, 200, { deleted: id });
+        }
+      }
+
+      // ================= SETTINGS & SYSTEM =================
+      if (pathname === '/api/settings' && req.method === 'GET') {
+        return sendJson(res, 200, await getSettingsMap());
+      }
+
+      if (pathname === '/api/settings' && req.method === 'PUT') {
+        const body = await readBody(req);
+        for (const [key, val] of Object.entries(body)) {
+          if (Object.hasOwn(DEFAULT_SETTINGS, key)) {
+            await store('settings').updateOne(
+              { key },
+              { $set: { key, value: String(val ?? '') } },
+              { upsert: true }
+            );
+          }
+        }
+        return sendJson(res, 200, await getSettingsMap());
+      }
+
+      if (pathname === '/api/export/json' && req.method === 'GET') {
+        const [settings, departments, categories, projects, collaborators, activities] =
+          await Promise.all([
+            getSettingsMap(),
+            store('departments').findAll(),
+            store('categories').findAll(),
+            store('projects').findAll(),
+            store('collaborators').findAll(),
+            store('activities').findAll(),
+          ]);
+
+        return sendJson(res, 200, {
+          exported_at: new Date().toISOString(),
+          settings,
+          departments,
+          categories,
+          projects,
+          collaborators,
+          activities,
+        });
+      }
+
+      if (pathname === '/api/system/reset' && req.method === 'POST') {
+        await seedDefaults({ force: true });
+        return sendJson(res, 200, {
+          ok: true,
+          message: 'Dados repostos para os valores de demonstração.',
+        });
+      }
+
+      return sendJson(res, 404, { error: 'Endpoint não encontrado.' });
+    } catch (err) {
+      return handleMongoError(res, err);
+    }
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await connectDb();
+  const server = createServer();
+  server.listen(PORT, () => {
+    console.log(`MUV Relatório API (MongoDB) a correr em http://localhost:${PORT}`);
+  });
+}

@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --muv-accent: #3e6ae1;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: #171a20;
+    overflow-x: hidden;
+  }
+}
+
+@layer components {
+  .tesla-btn-primary {
+    background-color: var(--muv-accent, #3e6ae1);
+    color: #ffffff;
+    border-radius: 4px;
+    font-weight: 500;
+    transition: background-color 180ms ease, transform 120ms ease, box-shadow 180ms ease;
+  }
+  .tesla-btn-primary:hover {
+    filter: brightness(0.92);
+  }
+  .tesla-btn-primary:active {
+    transform: scale(0.99);
+  }
+
+  .tesla-btn-white {
+    background-color: #ffffff;
+    color: #171a20;
+    border-radius: 4px;
+    font-weight: 500;
+    transition: background-color 180ms ease, transform 120ms ease;
+  }
+  .tesla-btn-white:hover {
+    background-color: #f4f4f4;
+  }
+
+  .tesla-btn-ghost {
+    background-color: #f4f4f4;
+    color: #171a20;
+    border-radius: 4px;
+    font-weight: 500;
+    transition: background-color 180ms ease;
+  }
+  .tesla-btn-ghost:hover {
+    background-color: #e8e9ea;
+  }
+
+  .tesla-input {
+    width: 100%;
+    background-color: #f4f4f4;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    color: #171a20;
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+  .tesla-input:focus {
+    outline: none;
+    background-color: #ffffff;
+    border-color: #8e9094;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  .print-area {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
