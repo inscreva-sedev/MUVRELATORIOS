@@ -95,6 +95,7 @@ async function detectAndEnsureStorage(db) {
     'projects',
     'collaborators',
     'activities',
+    'students',
     'settings',
     'counters',
   ];
@@ -134,6 +135,8 @@ async function ensureMultiIndexes(db) {
     db.collection('activities').createIndex({ id: 1 }, { unique: true }),
     db.collection('activities').createIndex({ activity_date: -1 }),
     db.collection('activities').createIndex({ collaborator_id: 1 }),
+    db.collection('students').createIndex({ id: 1 }, { unique: true }),
+    db.collection('students').createIndex({ payment_status: 1 }),
     db.collection('settings').createIndex({ key: 1 }, { unique: true }),
   ]);
 }
@@ -292,6 +295,7 @@ export async function seedDefaults({ force = false } = {}) {
   if (force) {
     await Promise.all([
       store('activities').deleteMany({}),
+      store('students').deleteMany({}),
       store('collaborators').deleteMany({}),
       store('projects').deleteMany({}),
       store('categories').deleteMany({}),
@@ -345,6 +349,7 @@ export async function seedDefaults({ force = false } = {}) {
       { counter_name: 'projects', seq: 0 },
       { counter_name: 'collaborators', seq: 1 },
       { counter_name: 'activities', seq: 0 },
+      { counter_name: 'students', seq: 0 },
     ]);
   } else {
     await getDb().collection('counters').insertMany([
@@ -353,6 +358,7 @@ export async function seedDefaults({ force = false } = {}) {
       { _id: 'projects', seq: 0 },
       { _id: 'collaborators', seq: 1 },
       { _id: 'activities', seq: 0 },
+      { _id: 'students', seq: 0 },
     ]);
   }
 }

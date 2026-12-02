@@ -23,6 +23,7 @@ let depId = null;
 let projId = null;
 let catId = null;
 let colId = null;
+let stuId = null;
 let actId = null;
 let origCompanyName = null;
 
@@ -193,7 +194,30 @@ try {
   assert.equal(dashMonth.status, 200);
   assert.ok(dashMonth.data.totals.total_activities >= 1);
 
-  // 7. Settings CRUD
+  // 7. Students & Payments CRUD
+  const stuCreate = await apiReq('/students', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Aluno Teste',
+      course: 'Data Science',
+      monthly_fee: 3500,
+      paid_amount: 0,
+      due_date: '2026-12-01',
+      payment_status: 'em_atraso',
+    }),
+  });
+  assert.equal(stuCreate.status, 201);
+  stuId = stuCreate.data.id;
+
+  const stuPay = await apiReq(`/students/${stuId}/payment`, {
+    method: 'PATCH',
+    body: JSON.stringify({ payment_status: 'pago' }),
+  });
+  assert.equal(stuPay.status, 200);
+  assert.equal(stuPay.data.payment_status, 'pago');
+  assert.equal(stuPay.data.paid_amount, 3500);
+
+  // 8. Settings CRUD
   const setPut = await apiReq('/settings', {
     method: 'PUT',
     body: JSON.stringify({ company_name: 'MUV TEST' }),
@@ -210,6 +234,7 @@ try {
     }).catch(() => {});
   }
   if (actId) await apiReq(`/activities/${actId}`, { method: 'DELETE' }).catch(() => {});
+  if (stuId) await apiReq(`/students/${stuId}`, { method: 'DELETE' }).catch(() => {});
   if (colId) await apiReq(`/collaborators/${colId}`, { method: 'DELETE' }).catch(() => {});
   if (projId) await apiReq(`/projects/${projId}`, { method: 'DELETE' }).catch(() => {});
   if (catId) await apiReq(`/categories/${catId}`, { method: 'DELETE' }).catch(() => {});

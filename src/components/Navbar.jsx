@@ -5,6 +5,7 @@ const NAV_ITEMS = [
   { id: 'dashboard', label: 'Painel' },
   { id: 'activities', label: 'Actividades' },
   { id: 'collaborators', label: 'Colaboradores' },
+  { id: 'students', label: 'Estudantes' },
   { id: 'reports', label: 'Relatórios' },
   { id: 'settings', label: 'Configurações' },
 ];

@@ -56,6 +56,33 @@ export const PROJECT_STATUS_META = {
   concluido: { label: 'Concluído', color: 'bg-zinc-100 text-zinc-700' },
 };
 
+export const PAYMENT_STATUS_META = {
+  pago: {
+    label: 'Pago',
+    bg: 'bg-emerald-50',
+    text: 'text-emerald-700',
+    border: 'border-emerald-200',
+  },
+  em_atraso: {
+    label: 'Em Atraso',
+    bg: 'bg-rose-50',
+    text: 'text-rose-700',
+    border: 'border-rose-200',
+  },
+  pendente: {
+    label: 'Pendente',
+    bg: 'bg-zinc-100',
+    text: 'text-zinc-700',
+    border: 'border-zinc-200',
+  },
+  parcial: {
+    label: 'Parcial',
+    bg: 'bg-amber-50',
+    text: 'text-amber-700',
+    border: 'border-amber-200',
+  },
+};
+
 export const AVATAR_PALETTE = [
   '#3E6AE1',
   '#171A20',

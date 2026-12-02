@@ -8,6 +8,8 @@ import ReportsView from './components/ReportsView.jsx';
 import SettingsView from './components/SettingsView.jsx';
 import ActivityModal from './components/ActivityModal.jsx';
 import CollaboratorModal from './components/CollaboratorModal.jsx';
+import StudentsView from './components/StudentsView.jsx';
+import StudentModal from './components/StudentModal.jsx';
 import { ConfirmDialog, Modal } from './components/Modal.jsx';
 
 const INITIAL_FILTERS = {
@@ -32,6 +34,7 @@ export default function App() {
   const [activities, setActivities] = useState([]);
   const [allActivities, setAllActivities] = useState([]);
   const [collaborators, setCollaborators] = useState([]);
+  const [students, setStudents] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [projects, setProjects] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -42,6 +45,7 @@ export default function App() {
   // Modals
   const [activityModal, setActivityModal] = useState({ open: false, data: null });
   const [collabModal, setCollabModal] = useState({ open: false, data: null });
+  const [studentModal, setStudentModal] = useState({ open: false, data: null });
   const [confirmState, setConfirmState] = useState({ open: false });
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -55,20 +59,23 @@ export default function App() {
   const refreshAll = useCallback(
     async (customPeriod = period, customFilters = filters, customDashMonth = dashboardMonth) => {
       try {
-        const [dashRes, actRes, allActRes, colRes, deptRes, projRes, catRes, setRes] = await Promise.all([
-          api.getDashboard(customPeriod, customDashMonth),
-          api.getActivities(customFilters),
-          api.getActivities({}),
-          api.getCollaborators(),
-          api.getDepartments(),
-          api.getProjects(),
-          api.getCategories(),
-          api.getSettings(),
-        ]);
+        const [dashRes, actRes, allActRes, colRes, stuRes, deptRes, projRes, catRes, setRes] =
+          await Promise.all([
+            api.getDashboard(customPeriod, customDashMonth),
+            api.getActivities(customFilters),
+            api.getActivities({}),
+            api.getCollaborators(),
+            api.getStudents(),
+            api.getDepartments(),
+            api.getProjects(),
+            api.getCategories(),
+            api.getSettings(),
+          ]);
         setDashboard(dashRes);
         setActivities(actRes);
         setAllActivities(allActRes);
         setCollaborators(colRes);
+        setStudents(stuRes);
         setDepartments(deptRes);
         setProjects(projRes);
         setCategories(catRes);
@@ -170,6 +177,40 @@ export default function App() {
         await api.deleteCollaborator(c.id);
         setConfirmState({ open: false });
         showToast('Colaborador eliminado.');
+        await refreshAll();
+      },
+    });
+  };
+
+  // Student CRUD handlers
+  const handleSaveStudent = async (payload) => {
+    if (studentModal.data?.id) {
+      await api.updateStudent(studentModal.data.id, payload);
+      showToast('Estudante actualizado.');
+    } else {
+      await api.createStudent(payload);
+      showToast('Estudante adicionado.');
+    }
+    await refreshAll();
+  };
+
+  const handleQuickStudentPayment = async (id, paymentStatus) => {
+    await api.patchStudentPayment(id, paymentStatus);
+    showToast('Pagamento actualizado.');
+    await refreshAll();
+  };
+
+  const handleDeleteStudent = (s) => {
+    setConfirmState({
+      open: true,
+      title: 'Eliminar Estudante',
+      message: `Pretende eliminar o registo de "${s.name}"?`,
+      confirmLabel: 'Eliminar',
+      danger: true,
+      onConfirm: async () => {
+        await api.deleteStudent(s.id);
+        setConfirmState({ open: false });
+        showToast('Estudante eliminado.');
         await refreshAll();
       },
     });
@@ -353,6 +394,16 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'students' && (
+            <StudentsView
+              students={students}
+              onNewStudent={() => setStudentModal({ open: true, data: null })}
+              onEditStudent={(s) => setStudentModal({ open: true, data: s })}
+              onDeleteStudent={handleDeleteStudent}
+              onQuickPaymentChange={handleQuickStudentPayment}
+            />
+          )}
+
           {activeTab === 'reports' && (
             <ReportsView
               activities={allActivities}
@@ -403,6 +454,13 @@ export default function App() {
         initialData={collabModal.data}
         departments={departments}
         defaultWeeklyHours={settings.default_weekly_hours || '40'}
+      />
+
+      <StudentModal
+        open={studentModal.open}
+        onClose={() => setStudentModal({ open: false, data: null })}
+        onSave={handleSaveStudent}
+        initialData={studentModal.data}
       />
 
       <ConfirmDialog

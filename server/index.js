@@ -21,6 +21,7 @@ const ALLOWED_STATUSES = new Set(['concluida', 'em_progresso', 'pendente', 'em_r
 const ALLOWED_PRIORITIES = new Set(['baixa', 'normal', 'alta', 'critica']);
 const ALLOWED_COLLAB_STATUS = new Set(['ativo', 'ferias', 'inativo']);
 const ALLOWED_PROJECT_STATUS = new Set(['ativo', 'planeado', 'concluido', 'pausado']);
+const ALLOWED_PAYMENT_STATUS = new Set(['pago', 'pendente', 'em_atraso', 'parcial']);
 
 function sendJson(res, status, payload) {
   res.writeHead(status, {
@@ -844,6 +845,170 @@ export async function handleRequest(req, res) {
         }
       }
 
+      // ================= STUDENTS & PAYMENTS =================
+      if (pathname === '/api/students' && req.method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const paymentStatus = url.searchParams.get('payment_status');
+        const course = (url.searchParams.get('course') || '').trim().toLowerCase();
+        const today = new Date().toISOString().slice(0, 10);
+
+        let rows = await store('students').findAll({}, { name: 1, id: 1 });
+        rows = rows.map((s) => {
+          const isOverdue =
+            s.payment_status === 'em_atraso' ||
+            (Boolean(s.due_date) && s.due_date < today && s.payment_status !== 'pago');
+          return {
+            ...s,
+            effective_status:
+              s.payment_status !== 'pago' && s.due_date && s.due_date < today
+                ? 'em_atraso'
+                : s.payment_status,
+            is_overdue: isOverdue,
+          };
+        });
+
+        if (q) {
+          rows = rows.filter(
+            (s) =>
+              s.name.toLowerCase().includes(q) ||
+              (s.course || '').toLowerCase().includes(q) ||
+              (s.phone || '').toLowerCase().includes(q) ||
+              (s.email || '').toLowerCase().includes(q)
+          );
+        }
+        if (paymentStatus) {
+          rows = rows.filter((s) => s.effective_status === paymentStatus);
+        }
+        if (course) {
+          rows = rows.filter((s) => (s.course || '').toLowerCase() === course);
+        }
+
+        return sendJson(res, 200, rows);
+      }
+
+      if (pathname === '/api/students' && req.method === 'POST') {
+        const body = await readBody(req);
+        const name = String(body.name || '').trim();
+        const paymentStatus = body.payment_status || 'pendente';
+        const monthlyFee = Number(body.monthly_fee ?? 0);
+        const paidAmount = Number(body.paid_amount ?? 0);
+
+        if (!name) return sendJson(res, 400, { error: 'O nome do estudante é obrigatório.' });
+        if (!ALLOWED_PAYMENT_STATUS.has(paymentStatus)) {
+          return sendJson(res, 400, { error: 'Estado de pagamento inválido.' });
+        }
+
+        const id = await getNextSequence('students');
+        const now = new Date().toISOString();
+        const resolvedPaid =
+          paymentStatus === 'pago' && paidAmount === 0 && monthlyFee > 0 ? monthlyFee : paidAmount;
+
+        const doc = {
+          id,
+          name,
+          phone: String(body.phone || '').trim(),
+          email: String(body.email || '').trim().toLowerCase(),
+          course: String(body.course || '').trim(),
+          monthly_fee: Number.isFinite(monthlyFee) && monthlyFee >= 0 ? monthlyFee : 0,
+          paid_amount: Number.isFinite(resolvedPaid) && resolvedPaid >= 0 ? resolvedPaid : 0,
+          due_date: String(body.due_date || '').trim(),
+          last_payment_date:
+            paymentStatus === 'pago' && !body.last_payment_date
+              ? now.slice(0, 10)
+              : String(body.last_payment_date || '').trim(),
+          payment_status: paymentStatus,
+          notes: String(body.notes || '').trim(),
+          created_at: now,
+          updated_at: now,
+        };
+        await store('students').insertOne(doc);
+        return sendJson(res, 201, doc);
+      }
+
+      const studentMatch = pathname.match(/^\/api\/students\/(\d+)$/);
+      if (studentMatch) {
+        const id = parseId(studentMatch[1]);
+        if (!id) return sendJson(res, 400, { error: 'ID inválido.' });
+
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          const name = String(body.name || '').trim();
+          const paymentStatus = body.payment_status || 'pendente';
+          const monthlyFee = Number(body.monthly_fee ?? 0);
+          const paidAmount = Number(body.paid_amount ?? 0);
+
+          if (!name) return sendJson(res, 400, { error: 'O nome do estudante é obrigatório.' });
+          if (!ALLOWED_PAYMENT_STATUS.has(paymentStatus)) {
+            return sendJson(res, 400, { error: 'Estado de pagamento inválido.' });
+          }
+
+          const resolvedPaid =
+            paymentStatus === 'pago' && paidAmount === 0 && monthlyFee > 0 ? monthlyFee : paidAmount;
+
+          const updated = await store('students').findOneAndUpdate(
+            { id },
+            {
+              name,
+              phone: String(body.phone || '').trim(),
+              email: String(body.email || '').trim().toLowerCase(),
+              course: String(body.course || '').trim(),
+              monthly_fee: Number.isFinite(monthlyFee) && monthlyFee >= 0 ? monthlyFee : 0,
+              paid_amount: Number.isFinite(resolvedPaid) && resolvedPaid >= 0 ? resolvedPaid : 0,
+              due_date: String(body.due_date || '').trim(),
+              last_payment_date:
+                paymentStatus === 'pago' && !body.last_payment_date
+                  ? new Date().toISOString().slice(0, 10)
+                  : String(body.last_payment_date || '').trim(),
+              payment_status: paymentStatus,
+              notes: String(body.notes || '').trim(),
+              updated_at: new Date().toISOString(),
+            }
+          );
+          if (!updated) return sendJson(res, 404, { error: 'Estudante não encontrado.' });
+          return sendJson(res, 200, updated);
+        }
+
+        if (req.method === 'DELETE') {
+          const result = await store('students').deleteOne({ id });
+          if (result.deletedCount === 0) {
+            return sendJson(res, 404, { error: 'Estudante não encontrado.' });
+          }
+          return sendJson(res, 200, { deleted: id });
+        }
+      }
+
+      const studentPayMatch = pathname.match(/^\/api\/students\/(\d+)\/payment$/);
+      if (studentPayMatch && req.method === 'PATCH') {
+        const id = parseId(studentPayMatch[1]);
+        const body = await readBody(req);
+        if (!id || !ALLOWED_PAYMENT_STATUS.has(body.payment_status)) {
+          return sendJson(res, 400, { error: 'ID ou estado de pagamento inválido.' });
+        }
+        const existing = await store('students').findOne({ id });
+        if (!existing) return sendJson(res, 404, { error: 'Estudante não encontrado.' });
+
+        const nextPaid =
+          body.paid_amount !== undefined
+            ? Number(body.paid_amount)
+            : body.payment_status === 'pago'
+            ? Number(existing.monthly_fee || existing.paid_amount || 0)
+            : Number(existing.paid_amount || 0);
+
+        const updated = await store('students').findOneAndUpdate(
+          { id },
+          {
+            payment_status: body.payment_status,
+            paid_amount: Number.isFinite(nextPaid) ? nextPaid : 0,
+            last_payment_date:
+              body.payment_status === 'pago'
+                ? new Date().toISOString().slice(0, 10)
+                : existing.last_payment_date || '',
+            updated_at: new Date().toISOString(),
+          }
+        );
+        return sendJson(res, 200, updated);
+      }
+
       // ================= SETTINGS & SYSTEM =================
       if (pathname === '/api/settings' && req.method === 'GET') {
         return sendJson(res, 200, await getSettingsMap());
@@ -864,7 +1029,7 @@ export async function handleRequest(req, res) {
       }
 
       if (pathname === '/api/export/json' && req.method === 'GET') {
-        const [settings, departments, categories, projects, collaborators, activities] =
+        const [settings, departments, categories, projects, collaborators, activities, students] =
           await Promise.all([
             getSettingsMap(),
             store('departments').findAll(),
@@ -872,6 +1037,7 @@ export async function handleRequest(req, res) {
             store('projects').findAll(),
             store('collaborators').findAll(),
             store('activities').findAll(),
+            store('students').findAll(),
           ]);
 
         return sendJson(res, 200, {
@@ -882,6 +1048,7 @@ export async function handleRequest(req, res) {
           projects,
           collaborators,
           activities,
+          students,
         });
       }
 

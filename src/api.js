@@ -54,6 +54,28 @@ export const api = {
     request(`/collaborators/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteCollaborator: (id) => request(`/collaborators/${id}`, { method: 'DELETE' }),
 
+  // Students & Payments
+  getStudents: (filters = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && String(v).trim() !== '') {
+        params.set(k, String(v));
+      }
+    });
+    const qs = params.toString();
+    return request(`/students${qs ? `?${qs}` : ''}`);
+  },
+  createStudent: (payload) =>
+    request('/students', { method: 'POST', body: JSON.stringify(payload) }),
+  updateStudent: (id, payload) =>
+    request(`/students/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  patchStudentPayment: (id, payment_status, paid_amount) =>
+    request(`/students/${id}/payment`, {
+      method: 'PATCH',
+      body: JSON.stringify({ payment_status, paid_amount }),
+    }),
+  deleteStudent: (id) => request(`/students/${id}`, { method: 'DELETE' }),
+
   // Departments
   getDepartments: () => request('/departments'),
   createDepartment: (payload) =>
