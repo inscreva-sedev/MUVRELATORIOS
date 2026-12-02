@@ -203,16 +203,26 @@ export function createServer() {
         const byCollaborator = collaborators
           .map((c) => {
             const cActs = activities.filter((a) => a.collaborator_id === c.id);
+            const completed = cActs.filter((a) => a.status === 'concluida').length;
+            const inProgress = cActs.filter((a) => a.status === 'em_progresso').length;
+            const review = cActs.filter((a) => a.status === 'em_revisao').length;
+            const pending = cActs.filter((a) => a.status === 'pendente').length;
+            const totalHrs = cActs.reduce((s, a) => s + Number(a.hours || 0), 0);
             return {
               id: c.id,
               name: c.name,
               role: c.role,
+              phone: c.phone || '',
               avatar_color: c.avatar_color,
               weekly_target_hours: c.weekly_target_hours,
               department_name: c.department_id ? deptMap.get(c.department_id)?.name || null : null,
               activity_count: cActs.length,
-              total_hours: cActs.reduce((s, a) => s + Number(a.hours || 0), 0),
-              completed_count: cActs.filter((a) => a.status === 'concluida').length,
+              total_hours: totalHrs,
+              completed_count: completed,
+              in_progress_count: inProgress,
+              review_count: review,
+              pending_count: pending,
+              completion_rate: cActs.length > 0 ? Math.round((completed / cActs.length) * 100) : 0,
             };
           })
           .sort((a, b) => b.total_hours - a.total_hours || a.name.localeCompare(b.name));

@@ -31,6 +31,7 @@ export default function App() {
 
   const [dashboard, setDashboard] = useState(null);
   const [activities, setActivities] = useState([]);
+  const [allActivities, setAllActivities] = useState([]);
   const [collaborators, setCollaborators] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -55,9 +56,10 @@ export default function App() {
   const refreshAll = useCallback(
     async (customPeriod = period, customFilters = filters, customDashMonth = dashboardMonth) => {
       try {
-        const [dashRes, actRes, colRes, deptRes, projRes, catRes, setRes] = await Promise.all([
+        const [dashRes, actRes, allActRes, colRes, deptRes, projRes, catRes, setRes] = await Promise.all([
           api.getDashboard(customPeriod, customDashMonth),
           api.getActivities(customFilters),
+          api.getActivities({}),
           api.getCollaborators(),
           api.getDepartments(),
           api.getProjects(),
@@ -66,6 +68,7 @@ export default function App() {
         ]);
         setDashboard(dashRes);
         setActivities(actRes);
+        setAllActivities(allActRes);
         setCollaborators(colRes);
         setDepartments(deptRes);
         setProjects(projRes);
@@ -300,7 +303,7 @@ export default function App() {
           {activeTab === 'dashboard' && (
             <DashboardView
               dashboard={dashboard}
-              recentActivities={activities}
+              recentActivities={allActivities}
               settings={settings}
               period={period}
               month={dashboardMonth}
@@ -339,6 +342,7 @@ export default function App() {
           {activeTab === 'collaborators' && (
             <CollaboratorsView
               collaborators={collaborators}
+              activities={allActivities}
               departments={departments}
               onNewCollaborator={() => setCollabModal({ open: true, data: null })}
               onEditCollaborator={(c) => setCollabModal({ open: true, data: c })}
@@ -352,7 +356,7 @@ export default function App() {
 
           {activeTab === 'reports' && (
             <ReportsView
-              activities={activities}
+              activities={allActivities}
               collaborators={collaborators}
               departments={departments}
               projects={projects}

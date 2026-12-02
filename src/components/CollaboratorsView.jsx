@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, Mail, Phone, ArrowUpRight } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Mail, Phone, ArrowUpRight, BarChart3 } from 'lucide-react';
 import { COLLABORATOR_STATUS_META, formatDatePt, getInitials } from '../constants.js';
+import CollaboratorPerformanceChart from './CollaboratorPerformanceChart.jsx';
+import { Modal } from './Modal.jsx';
 
 export default function CollaboratorsView({
   collaborators = [],
+  activities = [],
   departments = [],
   onNewCollaborator,
   onEditCollaborator,
@@ -13,6 +16,7 @@ export default function CollaboratorsView({
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [perfCollab, setPerfCollab] = useState(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -23,7 +27,8 @@ export default function CollaboratorsView({
       return (
         c.name.toLowerCase().includes(q) ||
         c.email.toLowerCase().includes(q) ||
-        c.role.toLowerCase().includes(q)
+        c.role.toLowerCase().includes(q) ||
+        (c.phone || '').toLowerCase().includes(q)
       );
     });
   }, [collaborators, search, deptFilter, statusFilter]);
@@ -54,7 +59,7 @@ export default function CollaboratorsView({
           <Search className="w-4 h-4 text-[#5c5e62] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Pesquisar por nome, email ou função..."
+            placeholder="Pesquisar nome, número, email ou função..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="tesla-input pl-9"
@@ -123,12 +128,15 @@ export default function CollaboratorsView({
                     <Mail className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{c.email}</span>
                   </p>
-                  {c.phone && (
-                    <p className="flex items-center gap-2">
-                      <Phone className="w-3.5 h-3.5 shrink-0" />
-                      <span>{c.phone}</span>
-                    </p>
-                  )}
+                  <p className="flex items-center gap-2">
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Número:{' '}
+                      <strong className="font-medium text-[#171a20]">
+                        {c.phone || 'Não definido'}
+                      </strong>
+                    </span>
+                  </p>
                   <p className="pt-1">
                     Departamento:{' '}
                     <span className="font-medium text-[#171a20]">
@@ -160,14 +168,23 @@ export default function CollaboratorsView({
                 </div>
               </div>
 
-              <div className="mt-5 pt-4 border-t border-[#e2e3e3] flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => onViewCollaboratorActivities(c.id)}
-                  className="text-xs font-medium text-[#3e6ae1] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  Ver actividades <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
+              <div className="mt-5 pt-4 border-t border-[#e2e3e3] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onViewCollaboratorActivities(c.id)}
+                    className="text-xs font-medium text-[#3e6ae1] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    Ver actividades <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPerfCollab(c)}
+                    className="text-xs font-medium text-[#171a20] hover:text-[#3e6ae1] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" /> Desempenho
+                  </button>
+                </div>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -197,6 +214,33 @@ export default function CollaboratorsView({
           </div>
         )}
       </div>
+
+      {/* Team & Individual Performance Chart Section */}
+      <CollaboratorPerformanceChart
+        collaborators={collaborators}
+        activities={activities}
+        title="Gráfico de Desempenho da Equipa"
+        subtitle="Seleccione qualquer colaborador para analisar evolução diária, horas e categorias"
+      />
+
+      {/* Individual Performance Modal */}
+      <Modal
+        open={Boolean(perfCollab)}
+        onClose={() => setPerfCollab(null)}
+        title={perfCollab ? `Desempenho — ${perfCollab.name}` : 'Desempenho'}
+        subtitle={perfCollab ? `${perfCollab.role} • Nº ${perfCollab.phone || '—'}` : ''}
+        maxWidth="max-w-4xl"
+      >
+        {perfCollab && (
+          <CollaboratorPerformanceChart
+            collaborators={collaborators}
+            activities={activities}
+            initialSelectedId={String(perfCollab.id)}
+            title={`Desempenho Individual: ${perfCollab.name}`}
+            subtitle="Análise detalhada de horas, taxa de conclusão e categorias"
+          />
+        )}
+      </Modal>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { ACTIVITY_STATUS_META, formatDatePt, getInitials } from '../constants.js';
+import CollaboratorPerformanceChart from './CollaboratorPerformanceChart.jsx';
 
 export default function DashboardView({
   dashboard,
@@ -67,10 +68,9 @@ export default function DashboardView({
   const prevSlide = () => setSlideIndex((i) => (i - 1 + slides.length) % slides.length);
   const nextSlide = () => setSlideIndex((i) => (i + 1) % slides.length);
 
-  const maxCollabHours = Math.max(
-    1,
-    ...byCollaborator.map((c) => Math.max(Number(c.total_hours || 0), Number(c.weekly_target_hours || 40)))
-  );
+  const periodActivities = month
+    ? recentActivities.filter((a) => a.activity_date?.startsWith(month))
+    : recentActivities;
   const maxCatHours = Math.max(1, ...byCategory.map((c) => Number(c.total_hours || 0)));
 
   return (
@@ -336,68 +336,14 @@ export default function DashboardView({
 
         {/* Analytics Row */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Collaborator Hours */}
-          <div className="lg:col-span-2 p-6 rounded-lg border border-[#e2e3e3] bg-white">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h3 className="text-base font-semibold text-[#171a20]">
-                  Horas por Colaborador vs Meta
-                </h3>
-                <p className="text-xs text-[#5c5e62]">
-                  Comparação com meta semanal configurada por perfil
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('collaborators')}
-                className="text-xs font-medium text-[#3e6ae1] hover:underline cursor-pointer"
-              >
-                Ver todos
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {byCollaborator.map((c) => {
-                const hrs = Number(c.total_hours || 0);
-                const pct = Math.min(100, Math.round((hrs / maxCollabHours) * 100));
-                return (
-                  <div key={c.id} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className="w-6 h-6 rounded-full text-[10px] font-semibold text-white flex items-center justify-center"
-                          style={{ backgroundColor: c.avatar_color || '#3E6AE1' }}
-                        >
-                          {getInitials(c.name)}
-                        </span>
-                        <span className="font-medium text-[#171a20]">{c.name}</span>
-                        <span className="text-[#5c5e62] hidden sm:inline">• {c.role}</span>
-                      </div>
-                      <span className="font-semibold text-[#171a20]">
-                        {hrs.toFixed(1)}h{' '}
-                        <span className="font-normal text-[#5c5e62]">
-                          / {c.weekly_target_hours}h ({c.activity_count} act.)
-                        </span>
-                      </span>
-                    </div>
-                    <div className="h-2 w-full bg-[#f4f4f4] rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{
-                          width: `${pct}%`,
-                          backgroundColor: c.avatar_color || '#3E6AE1',
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-              {byCollaborator.length === 0 && (
-                <p className="text-sm text-[#5c5e62] py-6 text-center">
-                  Sem colaboradores registados.
-                </p>
-              )}
-            </div>
+          {/* Collaborator Performance Chart */}
+          <div className="lg:col-span-2">
+            <CollaboratorPerformanceChart
+              collaborators={byCollaborator}
+              activities={periodActivities}
+              title="Desempenho por Colaborador"
+              subtitle="Evolução diária, taxa de conclusão e cumprimento de meta"
+            />
           </div>
 
           {/* Hours by Category */}

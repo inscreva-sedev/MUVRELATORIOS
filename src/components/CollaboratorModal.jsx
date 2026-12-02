@@ -111,10 +111,12 @@ export default function CollaboratorModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#5c5e62] mb-1.5">Telefone</label>
+            <label className="block text-xs font-medium text-[#5c5e62] mb-1.5">
+              Número do Colaborador / Telefone
+            </label>
             <input
               type="text"
-              placeholder="+351 910 000 000"
+              placeholder="Ex: 847877405"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               className="tesla-input"

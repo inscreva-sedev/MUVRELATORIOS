@@ -321,7 +321,7 @@ export async function seedDefaults({ force = false } = {}) {
       weekly_target_hours: 40,
       status: 'ativo',
       avatar_color: '#3E6AE1',
-      phone: '',
+      phone: '847877405',
       created_at: now,
     },
   ]);
