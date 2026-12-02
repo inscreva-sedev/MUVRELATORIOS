@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import Navbar from './components/Navbar.jsx';
 import DashboardView from './components/DashboardView.jsx';
-import ActivitiesView from './components/ActivitiesView.jsx';
-import CollaboratorsView from './components/CollaboratorsView.jsx';
-import ReportsView from './components/ReportsView.jsx';
-import SettingsView from './components/SettingsView.jsx';
-import ActivityModal from './components/ActivityModal.jsx';
-import CollaboratorModal from './components/CollaboratorModal.jsx';
-import StudentsView from './components/StudentsView.jsx';
-import StudentModal from './components/StudentModal.jsx';
 import { ConfirmDialog, Modal } from './components/Modal.jsx';
+
+const ActivitiesView = lazy(() => import('./components/ActivitiesView.jsx'));
+const CollaboratorsView = lazy(() => import('./components/CollaboratorsView.jsx'));
+const StudentsView = lazy(() => import('./components/StudentsView.jsx'));
+const ReportsView = lazy(() => import('./components/ReportsView.jsx'));
+const SettingsView = lazy(() => import('./components/SettingsView.jsx'));
+const ActivityModal = lazy(() => import('./components/ActivityModal.jsx'));
+const CollaboratorModal = lazy(() => import('./components/CollaboratorModal.jsx'));
+const StudentModal = lazy(() => import('./components/StudentModal.jsx'));
 
 const INITIAL_FILTERS = {
   q: '',
@@ -30,8 +31,6 @@ export default function App() {
   const [dashboardMonth, setDashboardMonth] = useState('');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
 
-  const [dashboard, setDashboard] = useState(null);
-  const [activities, setActivities] = useState([]);
   const [allActivities, setAllActivities] = useState([]);
   const [collaborators, setCollaborators] = useState([]);
   const [students, setStudents] = useState([]);
@@ -53,41 +52,25 @@ export default function App() {
     setToast({ message, type });
     setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3200);
+    }, 2800);
   }, []);
 
-  const refreshAll = useCallback(
-    async (customPeriod = period, customFilters = filters, customDashMonth = dashboardMonth) => {
-      try {
-        const [dashRes, actRes, allActRes, colRes, stuRes, deptRes, projRes, catRes, setRes] =
-          await Promise.all([
-            api.getDashboard(customPeriod, customDashMonth),
-            api.getActivities(customFilters),
-            api.getActivities({}),
-            api.getCollaborators(),
-            api.getStudents(),
-            api.getDepartments(),
-            api.getProjects(),
-            api.getCategories(),
-            api.getSettings(),
-          ]);
-        setDashboard(dashRes);
-        setActivities(actRes);
-        setAllActivities(allActRes);
-        setCollaborators(colRes);
-        setStudents(stuRes);
-        setDepartments(deptRes);
-        setProjects(projRes);
-        setCategories(catRes);
-        setSettings(setRes);
-      } catch (err) {
-        showToast(err.message || 'Erro ao carregar dados', 'error');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [period, dashboardMonth, filters, showToast]
-  );
+  const refreshAll = useCallback(async () => {
+    try {
+      const data = await api.getBootstrap();
+      setAllActivities(data.activities || []);
+      setCollaborators(data.collaborators || []);
+      setStudents(data.students || []);
+      setDepartments(data.departments || []);
+      setProjects(data.projects || []);
+      setCategories(data.categories || []);
+      setSettings(data.settings || {});
+    } catch (err) {
+      showToast(err.message || 'Erro ao carregar dados', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
 
   useEffect(() => {
     refreshAll();
@@ -101,6 +84,91 @@ export default function App() {
       document.title = `${settings.company_name} — ${settings.portal_subtitle || 'Relatório de Actividades'}`;
     }
   }, [settings]);
+
+  // Instant 0ms client-side dashboard calculation
+  const dashboard = useMemo(() => {
+    let periodActs = allActivities;
+    if (dashboardMonth) {
+      periodActs = allActivities.filter((a) => a.activity_date?.startsWith(dashboardMonth));
+    } else if (period !== 'all') {
+      const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - days);
+      const cutoffIso = cutoff.toISOString().slice(0, 10);
+      periodActs = allActivities.filter((a) => a.activity_date >= cutoffIso);
+    }
+
+    const totalActivities = periodActs.length;
+    const totalHours = periodActs.reduce((s, a) => s + Number(a.hours || 0), 0);
+    const completedCount = periodActs.filter((a) => a.status === 'concluida').length;
+    const activeCollaborators = collaborators.filter((c) => c.status === 'ativo').length;
+
+    const byCollaborator = collaborators
+      .map((c) => {
+        const cActs = periodActs.filter((a) => a.collaborator_id === c.id);
+        const completed = cActs.filter((a) => a.status === 'concluida').length;
+        return {
+          id: c.id,
+          name: c.name,
+          role: c.role,
+          phone: c.phone || '',
+          avatar_color: c.avatar_color,
+          avatar_url: c.avatar_url || '',
+          weekly_target_hours: c.weekly_target_hours,
+          department_name: c.department_name || null,
+          activity_count: cActs.length,
+          total_hours: cActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+          completed_count: completed,
+          completion_rate: cActs.length > 0 ? Math.round((completed / cActs.length) * 100) : 0,
+        };
+      })
+      .sort((a, b) => b.total_hours - a.total_hours || a.name.localeCompare(b.name));
+
+    return {
+      period,
+      totals: {
+        total_activities: totalActivities,
+        total_hours: totalHours,
+        completed_count: completedCount,
+        active_collaborators: activeCollaborators,
+        completion_rate: totalActivities > 0 ? Math.round((completedCount / totalActivities) * 100) : 0,
+      },
+      by_collaborator: byCollaborator,
+    };
+  }, [allActivities, collaborators, period, dashboardMonth]);
+
+  // Instant 0ms client-side activity filtering
+  const activities = useMemo(() => {
+    const q = filters.q.trim().toLowerCase();
+    return allActivities.filter((a) => {
+      if (filters.collaborator_id && String(a.collaborator_id) !== String(filters.collaborator_id)) {
+        return false;
+      }
+      if (filters.project_id && String(a.project_id || '') !== String(filters.project_id)) {
+        return false;
+      }
+      if (filters.category_id && String(a.category_id || '') !== String(filters.category_id)) {
+        return false;
+      }
+      if (filters.status && a.status !== filters.status) return false;
+      if (filters.priority && a.priority !== filters.priority) return false;
+      if (filters.month) {
+        if (!a.activity_date?.startsWith(filters.month)) return false;
+      } else {
+        if (filters.date_from && a.activity_date < filters.date_from) return false;
+        if (filters.date_to && a.activity_date > filters.date_to) return false;
+      }
+      if (q) {
+        return (
+          a.title.toLowerCase().includes(q) ||
+          (a.description || '').toLowerCase().includes(q) ||
+          (a.deliverable || '').toLowerCase().includes(q) ||
+          (a.collaborator_name || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [allActivities, filters]);
 
   // Activity CRUD handlers
   const handleSaveActivity = async (payload) => {
@@ -134,8 +202,9 @@ export default function App() {
       confirmLabel: 'Eliminar',
       danger: true,
       onConfirm: async () => {
-        await api.deleteActivity(act.id);
+        setAllActivities((prev) => prev.filter((item) => item.id !== act.id));
         setConfirmState({ open: false });
+        await api.deleteActivity(act.id);
         showToast('Actividade eliminada.');
         await refreshAll();
       },
@@ -143,15 +212,18 @@ export default function App() {
   };
 
   const handleQuickStatusChange = async (id, status) => {
+    setAllActivities((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
     await api.patchActivityStatus(id, status);
     showToast('Estado actualizado.');
-    await refreshAll();
+    refreshAll();
   };
 
   const handleBulkStatusChange = async (ids, status) => {
+    const idSet = new Set(ids);
+    setAllActivities((prev) => prev.map((a) => (idSet.has(a.id) ? { ...a, status } : a)));
     await api.bulkUpdateActivityStatus(ids, status);
     showToast(`${ids.length} actividade(s) actualizada(s).`);
-    await refreshAll();
+    refreshAll();
   };
 
   // Collaborator CRUD handlers
@@ -195,9 +267,22 @@ export default function App() {
   };
 
   const handleQuickStudentPayment = async (id, paymentStatus) => {
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              payment_status: paymentStatus,
+              effective_status: paymentStatus,
+              paid_amount:
+                paymentStatus === 'pago' ? Number(s.monthly_fee || s.paid_amount || 0) : s.paid_amount,
+            }
+          : s
+      )
+    );
     await api.patchStudentPayment(id, paymentStatus);
     showToast('Pagamento actualizado.');
-    await refreshAll();
+    refreshAll();
   };
 
   const handleDeleteStudent = (s) => {
@@ -208,8 +293,9 @@ export default function App() {
       confirmLabel: 'Eliminar',
       danger: true,
       onConfirm: async () => {
-        await api.deleteStudent(s.id);
+        setStudents((prev) => prev.filter((item) => item.id !== s.id));
         setConfirmState({ open: false });
+        await api.deleteStudent(s.id);
         showToast('Estudante eliminado.');
         await refreshAll();
       },
@@ -309,17 +395,17 @@ export default function App() {
   const handleRequestResetDemo = () => {
     setConfirmState({
       open: true,
-      title: 'Repor Dados de Demonstração',
+      title: 'Repor Dados Iniciais',
       message:
-        'Esta acção irá substituir todos os registos actuais pelos dados de exemplo iniciais. Pretende continuar?',
+        'Esta acção irá substituir os registos actuais pelos dados iniciais. Pretende continuar?',
       confirmLabel: 'Repor Agora',
       danger: true,
       onConfirm: async () => {
         await api.resetDemoData();
         setConfirmState({ open: false });
         setFilters(INITIAL_FILTERS);
-        showToast('Dados de demonstração repostos.');
-        await refreshAll('30d', INITIAL_FILTERS);
+        showToast('Dados iniciais repostos.');
+        await refreshAll();
       },
     });
   };
@@ -334,134 +420,148 @@ export default function App() {
         onOpenHelp={() => setHelpOpen(true)}
       />
 
-      {loading && !dashboard ? (
+      {loading && allActivities.length === 0 && collaborators.length === 0 ? (
         <div className="flex-1 flex items-center justify-center py-24 text-sm text-[#5c5e62]">
           A carregar plataforma...
         </div>
       ) : (
         <main className="flex-1">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              dashboard={dashboard}
-              recentActivities={allActivities}
-              settings={settings}
-              period={period}
-              month={dashboardMonth}
-              onChangePeriod={(p) => {
-                setDashboardMonth('');
-                setPeriod(p);
-              }}
-              onChangeMonth={setDashboardMonth}
-              onRefresh={() => refreshAll()}
-              onNewActivity={() => setActivityModal({ open: true, data: null })}
-              onEditActivity={(act) => setActivityModal({ open: true, data: act })}
-              onQuickStatusChange={handleQuickStatusChange}
-              onNavigate={setActiveTab}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="py-20 text-center text-xs text-[#5c5e62]">A abrir vista...</div>
+            }
+          >
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                dashboard={dashboard}
+                recentActivities={allActivities}
+                settings={settings}
+                period={period}
+                month={dashboardMonth}
+                onChangePeriod={(p) => {
+                  setDashboardMonth('');
+                  setPeriod(p);
+                }}
+                onChangeMonth={setDashboardMonth}
+                onRefresh={refreshAll}
+                onNewActivity={() => setActivityModal({ open: true, data: null })}
+                onEditActivity={(act) => setActivityModal({ open: true, data: act })}
+                onQuickStatusChange={handleQuickStatusChange}
+                onNavigate={setActiveTab}
+              />
+            )}
 
-          {activeTab === 'activities' && (
-            <ActivitiesView
-              activities={activities}
-              collaborators={collaborators}
-              projects={projects}
-              categories={categories}
-              filters={filters}
-              onChangeFilters={setFilters}
-              onResetFilters={() => setFilters(INITIAL_FILTERS)}
-              onRefresh={() => refreshAll()}
-              onNewActivity={() => setActivityModal({ open: true, data: null })}
-              onEditActivity={(act) => setActivityModal({ open: true, data: act })}
-              onDuplicateActivity={handleDuplicateActivity}
-              onDeleteActivity={handleDeleteActivity}
-              onQuickStatusChange={handleQuickStatusChange}
-              onBulkStatusChange={handleBulkStatusChange}
-            />
-          )}
+            {activeTab === 'activities' && (
+              <ActivitiesView
+                activities={activities}
+                collaborators={collaborators}
+                projects={projects}
+                categories={categories}
+                filters={filters}
+                onChangeFilters={setFilters}
+                onResetFilters={() => setFilters(INITIAL_FILTERS)}
+                onRefresh={refreshAll}
+                onNewActivity={() => setActivityModal({ open: true, data: null })}
+                onEditActivity={(act) => setActivityModal({ open: true, data: act })}
+                onDuplicateActivity={handleDuplicateActivity}
+                onDeleteActivity={handleDeleteActivity}
+                onQuickStatusChange={handleQuickStatusChange}
+                onBulkStatusChange={handleBulkStatusChange}
+              />
+            )}
 
-          {activeTab === 'collaborators' && (
-            <CollaboratorsView
-              collaborators={collaborators}
-              activities={allActivities}
-              departments={departments}
-              onNewCollaborator={() => setCollabModal({ open: true, data: null })}
-              onEditCollaborator={(c) => setCollabModal({ open: true, data: c })}
-              onDeleteCollaborator={handleDeleteCollaborator}
-              onViewCollaboratorActivities={(collabId) => {
-                setFilters({ ...INITIAL_FILTERS, collaborator_id: String(collabId) });
-                setActiveTab('activities');
-              }}
-            />
-          )}
+            {activeTab === 'collaborators' && (
+              <CollaboratorsView
+                collaborators={collaborators}
+                activities={allActivities}
+                departments={departments}
+                onNewCollaborator={() => setCollabModal({ open: true, data: null })}
+                onEditCollaborator={(c) => setCollabModal({ open: true, data: c })}
+                onDeleteCollaborator={handleDeleteCollaborator}
+                onViewCollaboratorActivities={(collabId) => {
+                  setFilters({ ...INITIAL_FILTERS, collaborator_id: String(collabId) });
+                  setActiveTab('activities');
+                }}
+              />
+            )}
 
-          {activeTab === 'students' && (
-            <StudentsView
-              students={students}
-              onNewStudent={() => setStudentModal({ open: true, data: null })}
-              onEditStudent={(s) => setStudentModal({ open: true, data: s })}
-              onDeleteStudent={handleDeleteStudent}
-              onQuickPaymentChange={handleQuickStudentPayment}
-            />
-          )}
+            {activeTab === 'students' && (
+              <StudentsView
+                students={students}
+                onNewStudent={() => setStudentModal({ open: true, data: null })}
+                onEditStudent={(s) => setStudentModal({ open: true, data: s })}
+                onDeleteStudent={handleDeleteStudent}
+                onQuickPaymentChange={handleQuickStudentPayment}
+              />
+            )}
 
-          {activeTab === 'reports' && (
-            <ReportsView
-              activities={allActivities}
-              collaborators={collaborators}
-              departments={departments}
-              projects={projects}
-              settings={settings}
-              onExportBackupJson={handleExportBackupJson}
-            />
-          )}
+            {activeTab === 'reports' && (
+              <ReportsView
+                activities={allActivities}
+                collaborators={collaborators}
+                departments={departments}
+                projects={projects}
+                settings={settings}
+                onExportBackupJson={handleExportBackupJson}
+              />
+            )}
 
-          {activeTab === 'settings' && (
-            <SettingsView
-              settings={settings}
-              departments={departments}
-              projects={projects}
-              categories={categories}
-              onSaveSettings={handleSaveSettings}
-              onSaveDepartment={handleSaveDepartment}
-              onDeleteDepartment={handleDeleteDepartment}
-              onSaveProject={handleSaveProject}
-              onDeleteProject={handleDeleteProject}
-              onSaveCategory={handleSaveCategory}
-              onDeleteCategory={handleDeleteCategory}
-              onExportBackupJson={handleExportBackupJson}
-              onRequestResetDemo={handleRequestResetDemo}
-            />
-          )}
+            {activeTab === 'settings' && (
+              <SettingsView
+                settings={settings}
+                departments={departments}
+                projects={projects}
+                categories={categories}
+                onSaveSettings={handleSaveSettings}
+                onSaveDepartment={handleSaveDepartment}
+                onDeleteDepartment={handleDeleteDepartment}
+                onSaveProject={handleSaveProject}
+                onDeleteProject={handleDeleteProject}
+                onSaveCategory={handleSaveCategory}
+                onDeleteCategory={handleDeleteCategory}
+                onExportBackupJson={handleExportBackupJson}
+                onRequestResetDemo={handleRequestResetDemo}
+              />
+            )}
+          </Suspense>
         </main>
       )}
 
-      {/* Modals */}
-      <ActivityModal
-        open={activityModal.open}
-        onClose={() => setActivityModal({ open: false, data: null })}
-        onSave={handleSaveActivity}
-        initialData={activityModal.data}
-        collaborators={collaborators}
-        projects={projects}
-        categories={categories}
-        settings={settings}
-      />
+      {/* Lazy Modals */}
+      <Suspense fallback={null}>
+        {activityModal.open && (
+          <ActivityModal
+            open={activityModal.open}
+            onClose={() => setActivityModal({ open: false, data: null })}
+            onSave={handleSaveActivity}
+            initialData={activityModal.data}
+            collaborators={collaborators}
+            projects={projects}
+            categories={categories}
+            settings={settings}
+          />
+        )}
 
-      <CollaboratorModal
-        open={collabModal.open}
-        onClose={() => setCollabModal({ open: false, data: null })}
-        onSave={handleSaveCollaborator}
-        initialData={collabModal.data}
-        departments={departments}
-        defaultWeeklyHours={settings.default_weekly_hours || '40'}
-      />
+        {collabModal.open && (
+          <CollaboratorModal
+            open={collabModal.open}
+            onClose={() => setCollabModal({ open: false, data: null })}
+            onSave={handleSaveCollaborator}
+            initialData={collabModal.data}
+            departments={departments}
+            defaultWeeklyHours={settings.default_weekly_hours || '40'}
+          />
+        )}
 
-      <StudentModal
-        open={studentModal.open}
-        onClose={() => setStudentModal({ open: false, data: null })}
-        onSave={handleSaveStudent}
-        initialData={studentModal.data}
-      />
+        {studentModal.open && (
+          <StudentModal
+            open={studentModal.open}
+            onClose={() => setStudentModal({ open: false, data: null })}
+            onSave={handleSaveStudent}
+            initialData={studentModal.data}
+          />
+        )}
+      </Suspense>
 
       <ConfirmDialog
         open={confirmState.open}
@@ -483,24 +583,23 @@ export default function App() {
         <div className="space-y-3 text-xs text-[#5c5e62] leading-relaxed">
           <p>
             <strong className="text-[#171a20]">Painel:</strong> Visão executiva com indicadores do
-            período, horas por colaborador vs meta semanal e actualização rápida de estados.
+            período, gráfico de desempenho por colaborador e actualização rápida de estados.
           </p>
           <p>
-            <strong className="text-[#171a20]">Actividades (CRUD Completo):</strong> Crie, edite,
-            duplique, filtre por colaborador/projecto/data, actualize em massa e exporte para CSV.
+            <strong className="text-[#171a20]">Actividades:</strong> Crie, edite, filtre por mês ou
+            colaborador, actualize estados e exporte para CSV.
           </p>
           <p>
-            <strong className="text-[#171a20]">Colaboradores (CRUD Completo):</strong> Adicione novos
-            membros, defina metas semanais, departamentos e consulte as actividades individuais.
+            <strong className="text-[#171a20]">Colaboradores:</strong> Adicione membros, edite foto
+            de perfil (Cloudinary) e acompanhe o desempenho individual.
           </p>
           <p>
-            <strong className="text-[#171a20]">Relatórios:</strong> Gere relatórios formatados para
-            impressão / PDF e exporte em CSV ou JSON.
+            <strong className="text-[#171a20]">Estudantes:</strong> Controle mensalidades e
+            identifique quem já pagou ou está em atraso.
           </p>
           <p>
-            <strong className="text-[#171a20]">Configurações:</strong> Personalize o nome da empresa,
-            títulos do hero, cor principal, regras de fim de semana e faça CRUD completo de
-            Departamentos, Projectos e Categorias.
+            <strong className="text-[#171a20]">Relatórios & Configurações:</strong> Gere PDF/CSV e
+            personalize departamentos, projectos e categorias.
           </p>
         </div>
       </Modal>

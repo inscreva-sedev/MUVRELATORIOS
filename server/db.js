@@ -21,17 +21,19 @@ export function normalizeMongoUri(uri) {
   return uri.replace(/(\.mongodb\.net)([^/?#])/i, '$1/$2');
 }
 
-let client = null;
-let database = null;
-let connectPromise = null;
-let storageMode = 'multi'; // 'multi' | 'single'
-let singleCollectionName = 'Users';
+const globalCache = globalThis.__muvMongo || (globalThis.__muvMongo = {
+  client: null,
+  database: null,
+  connectPromise: null,
+  storageMode: 'multi',
+  singleCollectionName: 'Users',
+});
 
 export async function connectDb() {
-  if (database) return database;
-  if (connectPromise) return connectPromise;
+  if (globalCache.database) return globalCache.database;
+  if (globalCache.connectPromise) return globalCache.connectPromise;
 
-  connectPromise = (async () => {
+  globalCache.connectPromise = (async () => {
     const rawUri = process.env.MONGODB_URI;
     if (!rawUri) {
       throw new Error('Variável MONGODB_URI não definida. Configure o ficheiro .env.');
@@ -40,55 +42,72 @@ export async function connectDb() {
     const uri = normalizeMongoUri(rawUri);
     const dbName = process.env.MONGODB_DB_NAME || 'muvrelatoriodb';
 
-    client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+    const client = new MongoClient(uri, {
+      serverSelectionTimeoutMS: 8000,
+      maxPoolSize: 10,
+      minPoolSize: 1,
+    });
     try {
       await client.connect();
     } catch (err) {
       if (err?.code === 'ECONNREFUSED' && err?.syscall === 'querySrv') {
         dns.setServers(['8.8.8.8', '1.1.1.1']);
-        client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
-        await client.connect();
+        const retryClient = new MongoClient(uri, {
+          serverSelectionTimeoutMS: 8000,
+          maxPoolSize: 10,
+          minPoolSize: 1,
+        });
+        await retryClient.connect();
+        globalCache.client = retryClient;
       } else {
         throw err;
       }
     }
 
-    database = client.db(dbName);
+    if (!globalCache.client) {
+      globalCache.client = client;
+    }
+
+    const database = globalCache.client.db(dbName);
+    globalCache.database = database;
     await detectAndEnsureStorage(database);
     await seedDefaults({ db: database });
     return database;
   })();
 
   try {
-    return await connectPromise;
+    return await globalCache.connectPromise;
   } catch (err) {
-    connectPromise = null;
+    globalCache.connectPromise = null;
     throw err;
   }
 }
 
 export async function closeDb() {
-  if (client) {
-    await client.close();
-    client = null;
-    database = null;
-    connectPromise = null;
+  if (globalCache.client) {
+    await globalCache.client.close();
+    globalCache.client = null;
+    globalCache.database = null;
+    globalCache.connectPromise = null;
   }
 }
 
 export function getDb() {
-  if (!database) {
+  if (!globalCache.database) {
     throw new Error('Base de dados MongoDB ainda não inicializada.');
   }
-  return database;
+  return globalCache.database;
 }
 
 export function getStorageInfo() {
-  return { mode: storageMode, collection: storageMode === 'single' ? singleCollectionName : null };
+  return {
+    mode: globalCache.storageMode,
+    collection: globalCache.storageMode === 'single' ? globalCache.singleCollectionName : null,
+  };
 }
 
 async function detectAndEnsureStorage(db) {
-  const existingCols = (await db.listCollections().toArray()).map((c) => c.name);
+  const existingCols = (await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name);
   const requiredCols = [
     'departments',
     'categories',
@@ -102,20 +121,28 @@ async function detectAndEnsureStorage(db) {
 
   const allExist = requiredCols.every((c) => existingCols.includes(c));
   if (allExist) {
-    storageMode = 'multi';
-    await ensureMultiIndexes(db);
+    globalCache.storageMode = 'multi';
     return;
+  }
+
+  // Fast path: if single-collection 'Users' already exists with data, avoid 6+ redundant createIndex roundtrips
+  if (existingCols.length === 1 && existingCols[0] === 'Users') {
+    const hasDocs = await db.collection('Users').findOne({}, { projection: { _id: 1 } });
+    if (hasDocs) {
+      globalCache.storageMode = 'single';
+      globalCache.singleCollectionName = 'Users';
+      return;
+    }
   }
 
   try {
     await ensureMultiIndexes(db);
-    storageMode = 'multi';
+    globalCache.storageMode = 'multi';
   } catch (err) {
     if (err?.code === 8000 && existingCols.length > 0) {
-      // Cluster hit Atlas collection cap (e.g. 500/500); store cleanly inside existing collection
-      storageMode = 'single';
-      singleCollectionName = existingCols.includes('Users') ? 'Users' : existingCols[0];
-      await ensureSingleCollectionIndexes(db, singleCollectionName);
+      globalCache.storageMode = 'single';
+      globalCache.singleCollectionName = existingCols.includes('Users') ? 'Users' : existingCols[0];
+      await ensureSingleCollectionIndexes(db, globalCache.singleCollectionName);
     } else {
       throw err;
     }
@@ -193,8 +220,8 @@ async function ensureSingleCollectionIndexes(db, colName) {
 
 export function store(entityName) {
   const db = getDb();
-  const isSingle = storageMode === 'single';
-  const col = db.collection(isSingle ? singleCollectionName : entityName);
+  const isSingle = globalCache.storageMode === 'single';
+  const col = db.collection(isSingle ? globalCache.singleCollectionName : entityName);
   const scope = (filter = {}) => (isSingle ? { ...filter, _docType: entityName } : { ...filter });
   const strip = { _id: 0, _docType: 0 };
 
@@ -256,10 +283,49 @@ export function store(entityName) {
   };
 }
 
+export async function loadAllEntities() {
+  const db = getDb();
+  if (globalCache.storageMode === 'single') {
+    const docs = await db
+      .collection(globalCache.singleCollectionName)
+      .find({}, { projection: { _id: 0 } })
+      .toArray();
+
+    const buckets = {
+      departments: [],
+      categories: [],
+      projects: [],
+      collaborators: [],
+      activities: [],
+      students: [],
+      settings: [],
+    };
+    for (const doc of docs) {
+      const { _docType, ...clean } = doc;
+      if (_docType && Object.hasOwn(buckets, _docType)) {
+        buckets[_docType].push(clean);
+      }
+    }
+    return buckets;
+  }
+
+  const [departments, categories, projects, collaborators, activities, students, settings] =
+    await Promise.all([
+      store('departments').findAll(),
+      store('categories').findAll(),
+      store('projects').findAll(),
+      store('collaborators').findAll(),
+      store('activities').findAll(),
+      store('students').findAll(),
+      store('settings').findAll(),
+    ]);
+  return { departments, categories, projects, collaborators, activities, students, settings };
+}
+
 export async function getNextSequence(name) {
   const db = getDb();
-  if (storageMode === 'single') {
-    const col = db.collection(singleCollectionName);
+  if (globalCache.storageMode === 'single') {
+    const col = db.collection(globalCache.singleCollectionName);
     const result = await col.findOneAndUpdate(
       { _docType: 'counters', counter_name: name },
       { $inc: { seq: 1 }, $setOnInsert: { _docType: 'counters', counter_name: name } },
@@ -278,17 +344,9 @@ export async function getNextSequence(name) {
 
 export async function seedDefaults({ force = false } = {}) {
   const collabStore = store('collaborators');
-  const existingCount = await collabStore.countDocuments();
+  const existing = await collabStore.findOne({});
 
-  if (existingCount > 0 && !force) {
-    const settingsStore = store('settings');
-    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-      await settingsStore.updateOne(
-        { key },
-        { $setOnInsert: { key, value: String(value) } },
-        { upsert: true }
-      );
-    }
+  if (existing && !force) {
     return;
   }
 
@@ -342,7 +400,7 @@ export async function seedDefaults({ force = false } = {}) {
     },
   ]);
 
-  if (storageMode === 'single') {
+  if (globalCache.storageMode === 'single') {
     await store('counters').insertMany([
       { counter_name: 'departments', seq: 5 },
       { counter_name: 'categories', seq: 5 },

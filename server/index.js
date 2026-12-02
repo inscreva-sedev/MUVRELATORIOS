@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -8,6 +9,7 @@ import {
   getDb,
   getNextSequence,
   getStorageInfo,
+  loadAllEntities,
   store,
   DEFAULT_SETTINGS,
   seedDefaults,
@@ -23,14 +25,27 @@ const ALLOWED_COLLAB_STATUS = new Set(['ativo', 'ferias', 'inativo']);
 const ALLOWED_PROJECT_STATUS = new Set(['ativo', 'planeado', 'concluido', 'pausado']);
 const ALLOWED_PAYMENT_STATUS = new Set(['pago', 'pendente', 'em_atraso', 'parcial']);
 
-function sendJson(res, status, payload) {
-  res.writeHead(status, {
+function sendJson(res, status, payload, req = null) {
+  const json = JSON.stringify(payload);
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
-  });
-  res.end(JSON.stringify(payload));
+  };
+
+  if (req && json.length > 1024 && String(req.headers['accept-encoding'] || '').includes('gzip')) {
+    const gz = zlib.gzipSync(json);
+    headers['Content-Encoding'] = 'gzip';
+    headers['Vary'] = 'Accept-Encoding';
+    res.writeHead(status, headers);
+    res.end(gz);
+    return;
+  }
+
+  res.writeHead(status, headers);
+  res.end(json);
 }
 
 function readBody(req) {
@@ -138,7 +153,33 @@ function serveStatic(req, res, pathname) {
     '.jpg': 'image/jpeg',
     '.json': 'application/json',
   };
-  res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream' });
+  const cacheControl =
+    pathname.startsWith('/assets/')
+      ? 'public, max-age=31536000, immutable'
+      : ext === '.html'
+      ? 'no-cache'
+      : 'public, max-age=86400';
+
+  const compressible = ext === '.html' || ext === '.js' || ext === '.css' || ext === '.svg' || ext === '.json';
+  const acceptGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+
+  if (compressible && acceptGzip) {
+    const raw = fs.readFileSync(filePath);
+    const gz = zlib.gzipSync(raw);
+    res.writeHead(200, {
+      'Content-Type': mimeMap[ext] || 'application/octet-stream',
+      'Cache-Control': cacheControl,
+      'Content-Encoding': 'gzip',
+      'Vary': 'Accept-Encoding',
+    });
+    res.end(gz);
+    return true;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': mimeMap[ext] || 'application/octet-stream',
+    'Cache-Control': cacheControl,
+  });
   fs.createReadStream(filePath).pipe(res);
   return true;
 }
@@ -172,6 +213,114 @@ export async function handleRequest(req, res) {
     }
 
     try {
+      // Single-roundtrip Bootstrap (replaces 9 parallel frontend calls)
+      if (req.method === 'GET' && pathname === '/api/bootstrap') {
+        const raw = await loadAllEntities();
+        const deptMap = new Map(raw.departments.map((d) => [d.id, d]));
+        const projMap = new Map(raw.projects.map((p) => [p.id, p]));
+        const catMap = new Map(raw.categories.map((cat) => [cat.id, cat]));
+        const collabMap = new Map(raw.collaborators.map((c) => [c.id, c]));
+
+        const activities = raw.activities
+          .map((a) => {
+            const c = collabMap.get(a.collaborator_id);
+            const d = c?.department_id ? deptMap.get(c.department_id) : null;
+            const p = a.project_id ? projMap.get(a.project_id) : null;
+            const cat = a.category_id ? catMap.get(a.category_id) : null;
+            return {
+              ...a,
+              collaborator_name: c?.name || 'Desconhecido',
+              collaborator_role: c?.role || '',
+              collaborator_color: c?.avatar_color || '#3E6AE1',
+              collaborator_avatar_url: c?.avatar_url || '',
+              department_name: d?.name || null,
+              project_name: p?.name || null,
+              project_code: p?.code || null,
+              category_name: cat?.name || null,
+              category_color: cat?.color || null,
+            };
+          })
+          .sort((a, b) => b.activity_date.localeCompare(a.activity_date) || b.id - a.id);
+
+        const collaborators = raw.collaborators
+          .map((c) => {
+            const dept = c.department_id ? deptMap.get(c.department_id) : null;
+            const cActs = raw.activities.filter((a) => a.collaborator_id === c.id);
+            const dates = cActs.map((a) => a.activity_date).sort();
+            return {
+              ...c,
+              department_name: dept?.name || null,
+              department_code: dept?.code || null,
+              activity_count: cActs.length,
+              total_hours: cActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+              last_activity_date: dates.length ? dates[dates.length - 1] : null,
+            };
+          })
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        const departments = raw.departments
+          .map((d) => ({
+            ...d,
+            collaborator_count: raw.collaborators.filter((c) => c.department_id === d.id).length,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        const categories = raw.categories
+          .map((cat) => ({
+            ...cat,
+            activity_count: raw.activities.filter((a) => a.category_id === cat.id).length,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        const projects = raw.projects
+          .map((p) => {
+            const pActs = raw.activities.filter((a) => a.project_id === p.id);
+            return {
+              ...p,
+              activity_count: pActs.length,
+              logged_hours: pActs.reduce((s, a) => s + Number(a.hours || 0), 0),
+            };
+          })
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        const today = new Date().toISOString().slice(0, 10);
+        const students = raw.students
+          .map((s) => {
+            const isOverdue =
+              s.payment_status === 'em_atraso' ||
+              (Boolean(s.due_date) && s.due_date < today && s.payment_status !== 'pago');
+            return {
+              ...s,
+              effective_status:
+                s.payment_status !== 'pago' && s.due_date && s.due_date < today
+                  ? 'em_atraso'
+                  : s.payment_status,
+              is_overdue: isOverdue,
+            };
+          })
+          .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+
+        const settings = { ...DEFAULT_SETTINGS };
+        for (const row of raw.settings) {
+          settings[row.key] = row.value;
+        }
+
+        return sendJson(
+          res,
+          200,
+          {
+            activities,
+            collaborators,
+            departments,
+            categories,
+            projects,
+            students,
+            settings,
+          },
+          req
+        );
+      }
+
       // Health
       if (req.method === 'GET' && pathname === '/api/health') {
         await getDb().command({ ping: 1 });

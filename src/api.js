@@ -17,6 +17,7 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  getBootstrap: () => request('/bootstrap'),
   getDashboard: (period = '30d', month = '') => {
     const params = new URLSearchParams({ period });
     if (month) params.set('month', month);

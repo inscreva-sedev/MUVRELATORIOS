@@ -40,6 +40,13 @@ try {
   assert.equal(typeof dash.data.totals.total_activities, 'number');
   assert.ok(dash.data.totals.active_collaborators >= 1);
 
+  const boot = await apiReq('/bootstrap');
+  assert.equal(boot.status, 200);
+  assert.ok(Array.isArray(boot.data.activities));
+  assert.ok(Array.isArray(boot.data.collaborators));
+  assert.ok(Array.isArray(boot.data.students));
+  assert.ok(boot.data.settings && boot.data.settings.company_name);
+
   const origSettings = await apiReq('/settings');
   origCompanyName = origSettings.data.company_name;
 
