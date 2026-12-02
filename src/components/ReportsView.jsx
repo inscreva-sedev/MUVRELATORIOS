@@ -177,6 +177,7 @@ export default function ReportsView({
           <option value="em_progresso">Em Progresso</option>
           <option value="em_revisao">Em Revisão</option>
           <option value="pendente">Pendente</option>
+          <option value="adiada">Adiada</option>
         </select>
       </div>
 

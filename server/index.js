@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, '..', 'dist');
 const PORT = Number(process.env.PORT || 3001);
 
-const ALLOWED_STATUSES = new Set(['concluida', 'em_progresso', 'pendente', 'em_revisao']);
+const ALLOWED_STATUSES = new Set(['concluida', 'em_progresso', 'pendente', 'em_revisao', 'adiada']);
 const ALLOWED_PRIORITIES = new Set(['baixa', 'normal', 'alta', 'critica']);
 const ALLOWED_COLLAB_STATUS = new Set(['ativo', 'ferias', 'inativo']);
 const ALLOWED_PROJECT_STATUS = new Set(['ativo', 'planeado', 'concluido', 'pausado']);
@@ -215,6 +215,7 @@ export async function handleRequest(req, res) {
         const inProgressCount = activities.filter((a) => a.status === 'em_progresso').length;
         const pendingCount = activities.filter((a) => a.status === 'pendente').length;
         const reviewCount = activities.filter((a) => a.status === 'em_revisao').length;
+        const postponedCount = activities.filter((a) => a.status === 'adiada').length;
         const activeCollaborators = collaborators.filter((c) => c.status === 'ativo').length;
 
         const deptMap = new Map(departments.map((d) => [d.id, d]));
@@ -295,6 +296,7 @@ export async function handleRequest(req, res) {
             in_progress_count: inProgressCount,
             pending_count: pendingCount,
             review_count: reviewCount,
+            postponed_count: postponedCount,
             active_collaborators: activeCollaborators,
             completion_rate:
               totalActivities > 0 ? Math.round((completedCount / totalActivities) * 100) : 0,
@@ -362,10 +364,10 @@ export async function handleRequest(req, res) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(activityDate)) {
           return sendJson(res, 400, { error: 'Data inválida (formato esperado YYYY-MM-DD).' });
         }
-        if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
-          return sendJson(res, 400, { error: 'As horas devem estar entre 0.25 e 24.' });
-        }
         if (!ALLOWED_STATUSES.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+        if (!Number.isFinite(hours) || hours < 0 || hours > 24 || (status !== 'adiada' && hours <= 0)) {
+          return sendJson(res, 400, { error: 'As horas devem estar entre 0.25 e 24 (ou 0 se adiada).' });
+        }
         if (!ALLOWED_PRIORITIES.has(priority)) return sendJson(res, 400, { error: 'Prioridade inválida.' });
 
         const collabExists = await store('collaborators').findOne({ id: collaboratorId });
@@ -434,10 +436,10 @@ export async function handleRequest(req, res) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(activityDate)) {
             return sendJson(res, 400, { error: 'Data inválida.' });
           }
-          if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
-            return sendJson(res, 400, { error: 'As horas devem estar entre 0.25 e 24.' });
-          }
           if (!ALLOWED_STATUSES.has(status)) return sendJson(res, 400, { error: 'Estado inválido.' });
+          if (!Number.isFinite(hours) || hours < 0 || hours > 24 || (status !== 'adiada' && hours <= 0)) {
+            return sendJson(res, 400, { error: 'As horas devem estar entre 0.25 e 24 (ou 0 se adiada).' });
+          }
           if (!ALLOWED_PRIORITIES.has(priority)) return sendJson(res, 400, { error: 'Prioridade inválida.' });
 
           const updated = await store('activities').findOneAndUpdate(

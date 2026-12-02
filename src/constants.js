@@ -27,6 +27,13 @@ export const ACTIVITY_STATUS_META = {
     dot: 'bg-zinc-500',
     border: 'border-zinc-200',
   },
+  adiada: {
+    label: 'Adiada',
+    bg: 'bg-rose-50',
+    text: 'text-rose-700',
+    dot: 'bg-rose-500',
+    border: 'border-rose-200',
+  },
 };
 
 export const PRIORITY_META = {

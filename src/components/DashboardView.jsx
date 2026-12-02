@@ -222,6 +222,7 @@ export default function DashboardView({
                           <option value="em_progresso">Em Progresso</option>
                           <option value="em_revisao">Em Revisão</option>
                           <option value="pendente">Pendente</option>
+                          <option value="adiada">Adiada</option>
                         </select>
                       </td>
                       <td className="px-5 py-3 text-right whitespace-nowrap">

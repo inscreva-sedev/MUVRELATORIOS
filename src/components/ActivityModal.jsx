@@ -190,7 +190,7 @@ export default function ActivityModal({
             <input
               type="number"
               step="0.25"
-              min="0.25"
+              min="0"
               max="24"
               required
               value={form.hours}
@@ -203,13 +203,21 @@ export default function ActivityModal({
             <label className="block text-xs font-medium text-[#5c5e62] mb-1.5">Estado</label>
             <select
               value={form.status}
-              onChange={(e) => setForm({ ...form, status: e.target.value })}
+              onChange={(e) => {
+                const nextStatus = e.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  status: nextStatus,
+                  hours: nextStatus === 'adiada' ? '0' : prev.hours === '0' ? '1.5' : prev.hours,
+                }));
+              }}
               className="tesla-input"
             >
               <option value="concluida">Concluída</option>
               <option value="em_progresso">Em Progresso</option>
               <option value="em_revisao">Em Revisão</option>
               <option value="pendente">Pendente</option>
+              <option value="adiada">Adiada</option>
             </select>
           </div>
         </div>
