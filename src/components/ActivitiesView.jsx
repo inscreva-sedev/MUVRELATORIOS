@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   List,
   RotateCcw,
+  RefreshCw,
   Clock,
   MapPin,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ export default function ActivitiesView({
   filters,
   onChangeFilters,
   onResetFilters,
+  onRefresh,
   onNewActivity,
   onEditActivity,
   onDuplicateActivity,
@@ -144,6 +146,18 @@ export default function ActivitiesView({
             Exportar CSV
           </button>
 
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="px-3.5 py-2 text-xs font-medium tesla-btn-ghost inline-flex items-center gap-1.5 cursor-pointer"
+              title="Actualizar lista de actividades"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Actualizar
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onNewActivity}
@@ -223,6 +237,38 @@ export default function ActivitiesView({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 text-xs text-[#5c5e62]">
+              <span className="font-medium text-[#171a20]">Mês:</span>
+              <input
+                type="month"
+                value={filters.month || ''}
+                onChange={(e) =>
+                  onChangeFilters({
+                    ...filters,
+                    month: e.target.value,
+                    date_from: '',
+                    date_to: '',
+                  })
+                }
+                className="tesla-input !w-auto"
+                aria-label="Filtrar actividades por mês"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeFilters({
+                    ...filters,
+                    month: new Date().toISOString().slice(0, 7),
+                    date_from: '',
+                    date_to: '',
+                  })
+                }
+                className="px-2.5 py-2 rounded text-[11px] font-medium tesla-btn-ghost cursor-pointer"
+              >
+                Este mês
+              </button>
+            </div>
+
             <select
               value={filters.priority}
               onChange={(e) => onChangeFilters({ ...filters, priority: e.target.value })}
@@ -240,14 +286,18 @@ export default function ActivitiesView({
               <input
                 type="date"
                 value={filters.date_from}
-                onChange={(e) => onChangeFilters({ ...filters, date_from: e.target.value })}
+                onChange={(e) =>
+                  onChangeFilters({ ...filters, date_from: e.target.value, month: '' })
+                }
                 className="tesla-input !w-auto"
               />
               <span>a</span>
               <input
                 type="date"
                 value={filters.date_to}
-                onChange={(e) => onChangeFilters({ ...filters, date_to: e.target.value })}
+                onChange={(e) =>
+                  onChangeFilters({ ...filters, date_to: e.target.value, month: '' })
+                }
                 className="tesla-input !w-auto"
               />
             </div>
@@ -412,10 +462,11 @@ export default function ActivitiesView({
                           <button
                             type="button"
                             onClick={() => onEditActivity(act)}
-                            className="p-1.5 rounded text-[#5c5e62] hover:bg-[#f4f4f4] hover:text-[#171a20] cursor-pointer"
-                            title="Editar"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-[#171a20] bg-[#f4f4f4] hover:bg-[#e8e9ea] cursor-pointer"
+                            title="Editar e actualizar"
                           >
-                            <Pencil className="w-4 h-4" />
+                            <Pencil className="w-3.5 h-3.5" />
+                            Editar
                           </button>
                           <button
                             type="button"
@@ -504,9 +555,10 @@ export default function ActivitiesView({
                     <button
                       type="button"
                       onClick={() => onEditActivity(act)}
-                      className="p-1.5 rounded text-[#5c5e62] hover:bg-[#f4f4f4] hover:text-[#171a20] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-[#171a20] bg-[#f4f4f4] hover:bg-[#e8e9ea] cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
+                      Editar
                     </button>
                     <button
                       type="button"

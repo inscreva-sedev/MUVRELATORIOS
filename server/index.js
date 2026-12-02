@@ -166,17 +166,25 @@ export function createServer() {
       // Dashboard summary
       if (req.method === 'GET' && pathname === '/api/dashboard') {
         const period = url.searchParams.get('period') || '30d';
-        let days = 30;
-        if (period === '7d') days = 7;
-        else if (period === '90d') days = 90;
-        else if (period === 'all') days = 3650;
+        const month = (url.searchParams.get('month') || '').trim();
 
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() - days);
-        const cutoffIso = cutoff.toISOString().slice(0, 10);
+        let dateFilter = {};
+        if (/^\d{4}-\d{2}$/.test(month)) {
+          dateFilter = { activity_date: { $gte: `${month}-01`, $lte: `${month}-31` } };
+        } else {
+          let days = 30;
+          if (period === '7d') days = 7;
+          else if (period === '90d') days = 90;
+          else if (period === 'all') days = 3650;
+
+          const cutoff = new Date();
+          cutoff.setDate(cutoff.getDate() - days);
+          const cutoffIso = cutoff.toISOString().slice(0, 10);
+          dateFilter = { activity_date: { $gte: cutoffIso } };
+        }
 
         const [activities, collaborators, departments, categories] = await Promise.all([
-          store('activities').findAll({ activity_date: { $gte: cutoffIso } }),
+          store('activities').findAll(dateFilter),
           store('collaborators').findAll(),
           store('departments').findAll(),
           store('categories').findAll(),
@@ -278,6 +286,7 @@ export function createServer() {
         const priority = url.searchParams.get('priority');
         const dateFrom = url.searchParams.get('date_from');
         const dateTo = url.searchParams.get('date_to');
+        const month = (url.searchParams.get('month') || '').trim();
 
         const query = {};
         if (collaboratorId) query.collaborator_id = Number(collaboratorId);
@@ -285,7 +294,9 @@ export function createServer() {
         if (categoryId) query.category_id = Number(categoryId);
         if (status) query.status = status;
         if (priority) query.priority = priority;
-        if (dateFrom || dateTo) {
+        if (/^\d{4}-\d{2}$/.test(month)) {
+          query.activity_date = { $gte: `${month}-01`, $lte: `${month}-31` };
+        } else if (dateFrom || dateTo) {
           query.activity_date = {};
           if (dateFrom) query.activity_date.$gte = dateFrom;
           if (dateTo) query.activity_date.$lte = dateTo;
@@ -417,7 +428,8 @@ export function createServer() {
               updated_at: new Date().toISOString(),
             }
           );
-          return sendJson(res, 200, updated);
+          const [enriched] = await enrichActivities([updated]);
+          return sendJson(res, 200, enriched);
         }
 
         if (req.method === 'DELETE') {

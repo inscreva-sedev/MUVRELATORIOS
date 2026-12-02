@@ -8,6 +8,7 @@ import {
   Activity,
   ArrowUpRight,
   Pencil,
+  RefreshCw,
 } from 'lucide-react';
 import { ACTIVITY_STATUS_META, formatDatePt, getInitials } from '../constants.js';
 
@@ -16,7 +17,10 @@ export default function DashboardView({
   recentActivities = [],
   settings = {},
   period,
+  month = '',
   onChangePeriod,
+  onChangeMonth,
+  onRefresh,
   onNewActivity,
   onEditActivity,
   onQuickStatusChange,
@@ -220,26 +224,59 @@ export default function DashboardView({
               Visão consolidada de produtividade e cumprimento de metas
             </p>
           </div>
-          <div className="inline-flex p-1 bg-[#f4f4f4] rounded-md self-start">
-            {[
-              { id: '7d', label: '7 dias' },
-              { id: '30d', label: '30 dias' },
-              { id: '90d', label: '90 dias' },
-              { id: 'all', label: 'Tudo' },
-            ].map((opt) => (
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <div className="flex items-center gap-1.5 bg-[#f4f4f4] px-2.5 py-1 rounded-md">
+              <span className="text-[11px] font-medium text-[#5c5e62]">Mês:</span>
+              <input
+                type="month"
+                value={month}
+                onChange={(e) => onChangeMonth(e.target.value)}
+                className="bg-transparent text-xs font-medium text-[#171a20] focus:outline-none cursor-pointer"
+                aria-label="Filtrar painel por mês"
+              />
+              {month && (
+                <button
+                  type="button"
+                  onClick={() => onChangeMonth('')}
+                  className="text-[11px] text-[#3e6ae1] hover:underline ml-1 cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex p-1 bg-[#f4f4f4] rounded-md">
+              {[
+                { id: '7d', label: '7 dias' },
+                { id: '30d', label: '30 dias' },
+                { id: '90d', label: '90 dias' },
+                { id: 'all', label: 'Tudo' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangePeriod(opt.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+                    !month && period === opt.id
+                      ? 'bg-white text-[#171a20] shadow-xs'
+                      : 'text-[#5c5e62] hover:text-[#171a20]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {onRefresh && (
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => onChangePeriod(opt.id)}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
-                  period === opt.id
-                    ? 'bg-white text-[#171a20] shadow-xs'
-                    : 'text-[#5c5e62] hover:text-[#171a20]'
-                }`}
+                onClick={onRefresh}
+                title="Actualizar dados"
+                className="p-2 rounded-md tesla-btn-ghost cursor-pointer"
               >
-                {opt.label}
+                <RefreshCw className="w-3.5 h-3.5" />
               </button>
-            ))}
+            )}
           </div>
         </div>
 
@@ -488,10 +525,11 @@ export default function DashboardView({
                         <button
                           type="button"
                           onClick={() => onEditActivity(act)}
-                          className="p-1.5 rounded text-[#5c5e62] hover:bg-[#f4f4f4] hover:text-[#171a20] cursor-pointer"
-                          title="Editar"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-[#171a20] bg-[#f4f4f4] hover:bg-[#e8e9ea] cursor-pointer"
+                          title="Editar e actualizar actividade"
                         >
-                          <Pencil className="w-4 h-4" />
+                          <Pencil className="w-3.5 h-3.5" />
+                          Editar
                         </button>
                       </td>
                     </tr>

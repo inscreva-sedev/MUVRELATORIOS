@@ -171,6 +171,16 @@ try {
   });
   assert.equal(actUpdate.status, 200);
   assert.equal(actUpdate.data.title, 'Teste E2E Actualizado');
+  assert.equal(actUpdate.data.collaborator_name, 'Joana Teste Editada');
+
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const byMonth = await apiReq(`/activities?month=${currentMonth}`);
+  assert.equal(byMonth.status, 200);
+  assert.ok(byMonth.data.some((a) => a.id === actId));
+
+  const dashMonth = await apiReq(`/dashboard?month=${currentMonth}`);
+  assert.equal(dashMonth.status, 200);
+  assert.ok(dashMonth.data.totals.total_activities >= 1);
 
   // 7. Settings CRUD
   const setPut = await apiReq('/settings', {

@@ -13,6 +13,7 @@ import { ConfirmDialog, Modal } from './components/Modal.jsx';
 
 const INITIAL_FILTERS = {
   q: '',
+  month: '',
   collaborator_id: '',
   project_id: '',
   category_id: '',
@@ -25,6 +26,7 @@ const INITIAL_FILTERS = {
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [period, setPeriod] = useState('30d');
+  const [dashboardMonth, setDashboardMonth] = useState('');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   const [dashboard, setDashboard] = useState(null);
@@ -51,10 +53,10 @@ export default function App() {
   }, []);
 
   const refreshAll = useCallback(
-    async (customPeriod = period, customFilters = filters) => {
+    async (customPeriod = period, customFilters = filters, customDashMonth = dashboardMonth) => {
       try {
         const [dashRes, actRes, colRes, deptRes, projRes, catRes, setRes] = await Promise.all([
-          api.getDashboard(customPeriod),
+          api.getDashboard(customPeriod, customDashMonth),
           api.getActivities(customFilters),
           api.getCollaborators(),
           api.getDepartments(),
@@ -75,7 +77,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [period, filters, showToast]
+    [period, dashboardMonth, filters, showToast]
   );
 
   useEffect(() => {
@@ -301,7 +303,13 @@ export default function App() {
               recentActivities={activities}
               settings={settings}
               period={period}
-              onChangePeriod={setPeriod}
+              month={dashboardMonth}
+              onChangePeriod={(p) => {
+                setDashboardMonth('');
+                setPeriod(p);
+              }}
+              onChangeMonth={setDashboardMonth}
+              onRefresh={() => refreshAll()}
               onNewActivity={() => setActivityModal({ open: true, data: null })}
               onEditActivity={(act) => setActivityModal({ open: true, data: act })}
               onQuickStatusChange={handleQuickStatusChange}
@@ -318,6 +326,7 @@ export default function App() {
               filters={filters}
               onChangeFilters={setFilters}
               onResetFilters={() => setFilters(INITIAL_FILTERS)}
+              onRefresh={() => refreshAll()}
               onNewActivity={() => setActivityModal({ open: true, data: null })}
               onEditActivity={(act) => setActivityModal({ open: true, data: act })}
               onDuplicateActivity={handleDuplicateActivity}

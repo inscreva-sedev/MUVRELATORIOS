@@ -14,6 +14,7 @@ export default function ReportsView({
   const [deptFilter, setDeptFilter] = useState('');
   const [projFilter, setProjFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -22,15 +23,19 @@ export default function ReportsView({
       if (collabFilter && String(a.collaborator_id) !== collabFilter) return false;
       if (projFilter && String(a.project_id || '') !== projFilter) return false;
       if (statusFilter && a.status !== statusFilter) return false;
-      if (dateFrom && a.activity_date < dateFrom) return false;
-      if (dateTo && a.activity_date > dateTo) return false;
+      if (monthFilter) {
+        if (!a.activity_date?.startsWith(monthFilter)) return false;
+      } else {
+        if (dateFrom && a.activity_date < dateFrom) return false;
+        if (dateTo && a.activity_date > dateTo) return false;
+      }
       if (deptFilter) {
         const col = collaborators.find((c) => c.id === a.collaborator_id);
         if (!col || String(col.department_id || '') !== deptFilter) return false;
       }
       return true;
     });
-  }, [activities, collaborators, collabFilter, deptFilter, projFilter, statusFilter, dateFrom, dateTo]);
+  }, [activities, collaborators, collabFilter, deptFilter, projFilter, statusFilter, monthFilter, dateFrom, dateTo]);
 
   const summary = useMemo(() => {
     const totalHours = filtered.reduce((sum, a) => sum + Number(a.hours || 0), 0);
@@ -130,7 +135,22 @@ export default function ReportsView({
       </div>
 
       {/* Filters */}
-      <div className="no-print p-4 rounded-lg border border-[#e2e3e3] bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="no-print p-4 rounded-lg border border-[#e2e3e3] bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+        <input
+          type="month"
+          value={monthFilter}
+          onChange={(e) => {
+            setMonthFilter(e.target.value);
+            if (e.target.value) {
+              setDateFrom('');
+              setDateTo('');
+            }
+          }}
+          className="tesla-input"
+          title="Filtrar relatório por mês"
+          aria-label="Filtrar relatório por mês"
+        />
+
         <select
           value={collabFilter}
           onChange={(e) => setCollabFilter(e.target.value)}
@@ -185,14 +205,20 @@ export default function ReportsView({
         <input
           type="date"
           value={dateFrom}
-          onChange={(e) => setDateFrom(e.target.value)}
+          onChange={(e) => {
+            setDateFrom(e.target.value);
+            setMonthFilter('');
+          }}
           className="tesla-input"
           title="Data inicial"
         />
         <input
           type="date"
           value={dateTo}
-          onChange={(e) => setDateTo(e.target.value)}
+          onChange={(e) => {
+            setDateTo(e.target.value);
+            setMonthFilter('');
+          }}
           className="tesla-input"
           title="Data final"
         />
@@ -215,8 +241,11 @@ export default function ReportsView({
           <div className="text-xs text-[#5c5e62] sm:text-right">
             <p>Emitido em: {new Date().toLocaleDateString('pt-PT')}</p>
             <p>
-              Intervalo: {dateFrom ? formatDatePt(dateFrom) : 'Início'} —{' '}
-              {dateTo ? formatDatePt(dateTo) : 'Actualidade'}
+              {monthFilter
+                ? `Mês: ${monthFilter}`
+                : `Intervalo: ${dateFrom ? formatDatePt(dateFrom) : 'Início'} — ${
+                    dateTo ? formatDatePt(dateTo) : 'Actualidade'
+                  }`}
             </p>
           </div>
         </div>

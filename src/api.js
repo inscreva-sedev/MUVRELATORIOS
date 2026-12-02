@@ -17,7 +17,11 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  getDashboard: (period = '30d') => request(`/dashboard?period=${encodeURIComponent(period)}`),
+  getDashboard: (period = '30d', month = '') => {
+    const params = new URLSearchParams({ period });
+    if (month) params.set('month', month);
+    return request(`/dashboard?${params.toString()}`);
+  },
 
   // Activities
   getActivities: (filters = {}) => {
