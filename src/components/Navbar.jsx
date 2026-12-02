@@ -25,7 +25,7 @@ export default function Navbar({
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
-          className="flex items-center gap-2.5 text-left group cursor-pointer"
+          className="flex items-center gap-2 shrink-0 text-left group cursor-pointer"
           title="Ir para o Painel"
         >
           <img
@@ -33,13 +33,13 @@ export default function Navbar({
             alt={companyName || 'MUV'}
             className="h-7 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
           />
-          <span className="text-[15px] font-semibold uppercase tracking-[0.38em] text-[#171a20]">
+          <span className="text-[14px] font-semibold uppercase tracking-[0.28em] text-[#171a20]">
             {companyName || 'MUV'}
           </span>
         </button>
 
         {/* Center Navigation */}
-        <nav className="hidden md:flex items-center gap-1">
+        <nav className="hidden lg:flex items-center gap-1">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -47,7 +47,7 @@ export default function Navbar({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`px-3.5 py-1.5 rounded text-[13.5px] font-medium transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded text-[13.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#f4f4f4] text-[#171a20]'
                     : 'text-[#171a20]/80 hover:bg-[#f4f4f4] hover:text-[#171a20]'
@@ -60,7 +60,7 @@ export default function Navbar({
         </nav>
 
         {/* Right Utility Icons */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onNewActivity}
@@ -104,7 +104,7 @@ export default function Navbar({
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="md:hidden p-2 rounded text-[#171a20] hover:bg-[#f4f4f4] cursor-pointer"
+            className="lg:hidden p-2 rounded text-[#171a20] hover:bg-[#f4f4f4] cursor-pointer"
             aria-label="Menu"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -114,7 +114,7 @@ export default function Navbar({
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="md:hidden bg-white border-b border-[#e2e3e3] px-4 py-3 space-y-1 shadow-lg">
+        <div className="lg:hidden bg-white border-b border-[#e2e3e3] px-4 py-3 space-y-1 shadow-lg">
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}

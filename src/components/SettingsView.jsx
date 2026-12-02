@@ -512,11 +512,11 @@ export default function SettingsView({
           <div className="p-6 rounded-lg border border-[#e2e3e3] bg-white flex flex-col justify-between space-y-4">
             <div>
               <h3 className="text-base font-semibold text-[#171a20]">
-                Repor Dados de Demonstração
+                Repor Dados Iniciais
               </h3>
               <p className="text-xs text-[#5c5e62] mt-1">
-                Restaura a base de dados MongoDB para o conjunto inicial de exemplo (útil para
-                testes ou apresentações).
+                Restaura a base de dados MongoDB para a configuração inicial (mantendo apenas Afonso
+                Domingos e as categorias base).
               </p>
             </div>
             <button

@@ -36,7 +36,8 @@ try {
 
   const dash = await apiReq('/dashboard?period=30d');
   assert.equal(dash.status, 200);
-  assert.ok(dash.data.totals.total_activities >= 8);
+  assert.equal(typeof dash.data.totals.total_activities, 'number');
+  assert.ok(dash.data.totals.active_collaborators >= 1);
 
   const origSettings = await apiReq('/settings');
   origCompanyName = origSettings.data.company_name;
