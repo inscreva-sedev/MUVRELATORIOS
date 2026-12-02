@@ -296,7 +296,11 @@ export async function seedDefaults({ force = false } = {}) {
   const now = new Date().toISOString();
 
   await store('departments').insertMany([
-    { id: 1, name: 'Geral', code: 'GER', manager_name: 'Afonso Domingos', color: '#3E6AE1', created_at: now },
+    { id: 1, name: 'Geral', code: 'GER', manager_name: 'Afonso Domingos', color: '#171A20', created_at: now },
+    { id: 2, name: 'Marketing', code: 'MKT', manager_name: '', color: '#0D9488', created_at: now },
+    { id: 3, name: 'Finanças', code: 'FIN', manager_name: '', color: '#B45309', created_at: now },
+    { id: 4, name: 'Tecnologia', code: 'TEC', manager_name: '', color: '#3E6AE1', created_at: now },
+    { id: 5, name: 'RH', code: 'RH', manager_name: '', color: '#6366F1', created_at: now },
   ]);
 
   await store('categories').insertMany([
@@ -324,7 +328,7 @@ export async function seedDefaults({ force = false } = {}) {
 
   if (storageMode === 'single') {
     await store('counters').insertMany([
-      { counter_name: 'departments', seq: 1 },
+      { counter_name: 'departments', seq: 5 },
       { counter_name: 'categories', seq: 5 },
       { counter_name: 'projects', seq: 0 },
       { counter_name: 'collaborators', seq: 1 },
@@ -332,7 +336,7 @@ export async function seedDefaults({ force = false } = {}) {
     ]);
   } else {
     await getDb().collection('counters').insertMany([
-      { _id: 'departments', seq: 1 },
+      { _id: 'departments', seq: 5 },
       { _id: 'categories', seq: 5 },
       { _id: 'projects', seq: 0 },
       { _id: 'collaborators', seq: 1 },
