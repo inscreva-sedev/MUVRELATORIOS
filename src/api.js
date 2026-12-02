@@ -46,6 +46,8 @@ export const api = {
 
   // Collaborators
   getCollaborators: () => request('/collaborators'),
+  uploadAvatar: (imageData) =>
+    request('/upload/avatar', { method: 'POST', body: JSON.stringify({ imageData }) }),
   createCollaborator: (payload) =>
     request('/collaborators', { method: 'POST', body: JSON.stringify(payload) }),
   updateCollaborator: (id, payload) =>

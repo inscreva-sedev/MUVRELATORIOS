@@ -15,8 +15,8 @@ import {
   PRIORITY_META,
   downloadCsv,
   formatDatePt,
-  getInitials,
 } from '../constants.js';
+import Avatar from './Avatar.jsx';
 import { Modal } from './Modal.jsx';
 
 export default function ActivitiesView({
@@ -334,12 +334,12 @@ export default function ActivitiesView({
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       <div className="flex items-center gap-2">
-                        <span
-                          className="w-6 h-6 rounded-full text-[10px] font-semibold text-white flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: act.collaborator_color || '#3E6AE1' }}
-                        >
-                          {getInitials(act.collaborator_name)}
-                        </span>
+                        <Avatar
+                          src={act.collaborator_avatar_url}
+                          name={act.collaborator_name}
+                          color={act.collaborator_color}
+                          sizeClass="w-6 h-6 text-[10px]"
+                        />
                         <span className="text-sm text-[#171a20]">{act.collaborator_name}</span>
                       </div>
                     </td>

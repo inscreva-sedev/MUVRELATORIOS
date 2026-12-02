@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, CheckCircle2, Activity, Pencil, RefreshCw } from 'lucide-react';
-import { ACTIVITY_STATUS_META, formatDatePt, getInitials } from '../constants.js';
+import { ACTIVITY_STATUS_META, formatDatePt } from '../constants.js';
+import Avatar from './Avatar.jsx';
 import CollaboratorPerformanceChart from './CollaboratorPerformanceChart.jsx';
 
 export default function DashboardView({
@@ -198,12 +199,12 @@ export default function DashboardView({
                       <td className="px-5 py-3 font-medium text-[#171a20]">{act.title}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <span
-                            className="w-6 h-6 rounded-full text-[10px] font-semibold text-white flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: act.collaborator_color || '#3E6AE1' }}
-                          >
-                            {getInitials(act.collaborator_name)}
-                          </span>
+                          <Avatar
+                            src={act.collaborator_avatar_url}
+                            name={act.collaborator_name}
+                            color={act.collaborator_color}
+                            sizeClass="w-6 h-6 text-[10px]"
+                          />
                           <span className="text-xs text-[#171a20]">{act.collaborator_name}</span>
                         </div>
                       </td>

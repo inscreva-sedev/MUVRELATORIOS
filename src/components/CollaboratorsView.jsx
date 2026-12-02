@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Search, Pencil, Trash2, Mail, Phone, ArrowUpRight, BarChart3 } from 'lucide-react';
-import { COLLABORATOR_STATUS_META, formatDatePt, getInitials } from '../constants.js';
+import { COLLABORATOR_STATUS_META, formatDatePt } from '../constants.js';
+import Avatar from './Avatar.jsx';
 import CollaboratorPerformanceChart from './CollaboratorPerformanceChart.jsx';
 import { Modal } from './Modal.jsx';
 
@@ -109,12 +110,12 @@ export default function CollaboratorsView({
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5">
-                    <div
-                      className="w-12 h-12 rounded-full text-white font-semibold text-base flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: c.avatar_color || '#3E6AE1' }}
-                    >
-                      {getInitials(c.name)}
-                    </div>
+                    <Avatar
+                      src={c.avatar_url}
+                      name={c.name}
+                      color={c.avatar_color}
+                      sizeClass="w-12 h-12 text-base"
+                    />
                     <div>
                       <h3 className="text-base font-semibold text-[#171a20]">{c.name}</h3>
                       <p className="text-xs text-[#5c5e62]">{c.role}</p>

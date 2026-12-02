@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,8 +55,8 @@ function readBody(req) {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 2 * 1024 * 1024) {
-        reject(new Error('Payload demasiado grande'));
+      if (raw.length > 6 * 1024 * 1024) {
+        reject(new Error('Imagem ou payload demasiado grande (máx. 6MB).'));
       }
     });
     req.on('end', () => {
@@ -107,6 +108,7 @@ async function enrichActivities(rawActivities) {
       collaborator_name: c?.name || 'Desconhecido',
       collaborator_role: c?.role || '',
       collaborator_color: c?.avatar_color || '#3E6AE1',
+      collaborator_avatar_url: c?.avatar_url || '',
       department_name: d?.name || null,
       project_name: p?.name || null,
       project_code: p?.code || null,
@@ -231,6 +233,7 @@ export async function handleRequest(req, res) {
               role: c.role,
               phone: c.phone || '',
               avatar_color: c.avatar_color,
+              avatar_url: c.avatar_url || '',
               weekly_target_hours: c.weekly_target_hours,
               department_name: c.department_id ? deptMap.get(c.department_id)?.name || null : null,
               activity_count: cActs.length,
@@ -485,6 +488,54 @@ export async function handleRequest(req, res) {
         return sendJson(res, 200, { id, status: body.status });
       }
 
+      // ================= CLOUDINARY UPLOAD =================
+      if (pathname === '/api/upload/avatar' && req.method === 'POST') {
+        const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+        const apiKey = process.env.CLOUDINARY_API_KEY;
+        const apiSecret = process.env.CLOUDINARY_API_SECRET;
+        if (!cloudName || !apiKey || !apiSecret) {
+          return sendJson(res, 500, {
+            error: 'Credenciais Cloudinary não configuradas no servidor.',
+          });
+        }
+
+        const body = await readBody(req);
+        const imageData = String(body.imageData || '').trim();
+        if (!imageData.startsWith('data:image/')) {
+          return sendJson(res, 400, {
+            error: 'Formato de imagem inválido. Envie uma imagem PNG, JPG ou WebP.',
+          });
+        }
+
+        const timestamp = Math.floor(Date.now() / 1000);
+        const folder = 'muv-relatorio/avatars';
+        const signatureBase = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+        const signature = crypto.createHash('sha1').update(signatureBase).digest('hex');
+
+        const form = new FormData();
+        form.append('file', imageData);
+        form.append('api_key', apiKey);
+        form.append('timestamp', String(timestamp));
+        form.append('folder', folder);
+        form.append('signature', signature);
+
+        const uploadRes = await fetch(
+          `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,
+          { method: 'POST', body: form }
+        );
+        const uploadJson = await uploadRes.json().catch(() => ({}));
+        if (!uploadRes.ok || !uploadJson.secure_url) {
+          return sendJson(res, 502, {
+            error: uploadJson?.error?.message || 'Falha ao enviar foto para o Cloudinary.',
+          });
+        }
+
+        return sendJson(res, 200, {
+          url: uploadJson.secure_url,
+          public_id: uploadJson.public_id,
+        });
+      }
+
       // ================= COLLABORATORS =================
       if (pathname === '/api/collaborators' && req.method === 'GET') {
         const [collaborators, departments, activities] = await Promise.all([
@@ -533,6 +584,7 @@ export async function handleRequest(req, res) {
           weekly_target_hours: Number.isFinite(weeklyTarget) && weeklyTarget > 0 ? weeklyTarget : 40,
           status,
           avatar_color: String(body.avatar_color || '#3E6AE1'),
+          avatar_url: String(body.avatar_url || '').trim(),
           phone: String(body.phone || '').trim(),
           created_at: new Date().toISOString(),
         };
@@ -568,6 +620,7 @@ export async function handleRequest(req, res) {
               weekly_target_hours: Number.isFinite(weeklyTarget) && weeklyTarget > 0 ? weeklyTarget : 40,
               status,
               avatar_color: String(body.avatar_color || '#3E6AE1'),
+              avatar_url: String(body.avatar_url || '').trim(),
               phone: String(body.phone || '').trim(),
             }
           );

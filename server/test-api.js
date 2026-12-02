@@ -93,7 +93,16 @@ try {
   assert.equal(catCreate.status, 201);
   catId = catCreate.data.id;
 
-  // 5. Collaborator CRUD
+  // 5. Cloudinary Upload + Collaborator CRUD
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const uploadRes = await apiReq('/upload/avatar', {
+    method: 'POST',
+    body: JSON.stringify({ imageData: tinyPng }),
+  });
+  assert.equal(uploadRes.status, 200);
+  assert.ok(uploadRes.data.url.startsWith('https://res.cloudinary.com/'));
+
   const colCreate = await apiReq('/collaborators', {
     method: 'POST',
     body: JSON.stringify({
@@ -103,9 +112,11 @@ try {
       department_id: depId,
       weekly_target_hours: 40,
       status: 'ativo',
+      avatar_url: uploadRes.data.url,
     }),
   });
   assert.equal(colCreate.status, 201);
+  assert.equal(colCreate.data.avatar_url, uploadRes.data.url);
   colId = colCreate.data.id;
 
   const colUpdate = await apiReq(`/collaborators/${colId}`, {

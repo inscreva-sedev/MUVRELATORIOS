@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, User } from 'lucide-react';
-import { formatDatePt, getInitials } from '../constants.js';
+import { formatDatePt } from '../constants.js';
+import Avatar from './Avatar.jsx';
 
 export default function CollaboratorPerformanceChart({
   collaborators = [],
@@ -92,12 +93,12 @@ export default function CollaboratorPerformanceChart({
           {/* Compact Collaborator Metric Strip */}
           <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-lg bg-[#f7f7f7]">
             <div className="flex items-center gap-3">
-              <span
-                className="w-10 h-10 rounded-full text-xs font-semibold text-white flex items-center justify-center shrink-0"
-                style={{ backgroundColor: selectedCollab.avatar_color || '#3E6AE1' }}
-              >
-                {getInitials(selectedCollab.name)}
-              </span>
+              <Avatar
+                src={selectedCollab.avatar_url}
+                name={selectedCollab.name}
+                color={selectedCollab.avatar_color}
+                sizeClass="w-10 h-10 text-xs"
+              />
               <div>
                 <p className="text-sm font-semibold text-[#171a20]">{selectedCollab.name}</p>
                 <p className="text-xs text-[#5c5e62]">
