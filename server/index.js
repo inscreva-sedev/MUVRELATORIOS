@@ -32,6 +32,24 @@ function sendJson(res, status, payload) {
 }
 
 function readBody(req) {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === 'string') {
+      try {
+        return Promise.resolve(req.body ? JSON.parse(req.body) : {});
+      } catch {
+        return Promise.reject(new Error('JSON inválido'));
+      }
+    }
+    if (Buffer.isBuffer(req.body)) {
+      const text = req.body.toString('utf8');
+      try {
+        return Promise.resolve(text ? JSON.parse(text) : {});
+      } catch {
+        return Promise.reject(new Error('JSON inválido'));
+      }
+    }
+    return Promise.resolve(req.body);
+  }
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
@@ -132,8 +150,7 @@ function handleMongoError(res, err) {
   return sendJson(res, 500, { error: 'Erro interno do servidor.' });
 }
 
-export function createServer() {
-  return http.createServer(async (req, res) => {
+export async function handleRequest(req, res) {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
@@ -825,7 +842,10 @@ export function createServer() {
     } catch (err) {
       return handleMongoError(res, err);
     }
-  });
+}
+
+export function createServer() {
+  return http.createServer(handleRequest);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

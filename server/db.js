@@ -23,37 +23,48 @@ export function normalizeMongoUri(uri) {
 
 let client = null;
 let database = null;
+let connectPromise = null;
 let storageMode = 'multi'; // 'multi' | 'single'
 let singleCollectionName = 'Users';
 
 export async function connectDb() {
   if (database) return database;
+  if (connectPromise) return connectPromise;
 
-  const rawUri = process.env.MONGODB_URI;
-  if (!rawUri) {
-    throw new Error('Variável MONGODB_URI não definida. Configure o ficheiro .env.');
-  }
-
-  const uri = normalizeMongoUri(rawUri);
-  const dbName = process.env.MONGODB_DB_NAME || 'muvrelatoriodb';
-
-  client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
-  try {
-    await client.connect();
-  } catch (err) {
-    if (err?.code === 'ECONNREFUSED' && err?.syscall === 'querySrv') {
-      dns.setServers(['8.8.8.8', '1.1.1.1']);
-      client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
-      await client.connect();
-    } else {
-      throw err;
+  connectPromise = (async () => {
+    const rawUri = process.env.MONGODB_URI;
+    if (!rawUri) {
+      throw new Error('Variável MONGODB_URI não definida. Configure o ficheiro .env.');
     }
-  }
 
-  database = client.db(dbName);
-  await detectAndEnsureStorage(database);
-  await seedDefaults({ db: database });
-  return database;
+    const uri = normalizeMongoUri(rawUri);
+    const dbName = process.env.MONGODB_DB_NAME || 'muvrelatoriodb';
+
+    client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+    try {
+      await client.connect();
+    } catch (err) {
+      if (err?.code === 'ECONNREFUSED' && err?.syscall === 'querySrv') {
+        dns.setServers(['8.8.8.8', '1.1.1.1']);
+        client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+        await client.connect();
+      } else {
+        throw err;
+      }
+    }
+
+    database = client.db(dbName);
+    await detectAndEnsureStorage(database);
+    await seedDefaults({ db: database });
+    return database;
+  })();
+
+  try {
+    return await connectPromise;
+  } catch (err) {
+    connectPromise = null;
+    throw err;
+  }
 }
 
 export async function closeDb() {
@@ -61,6 +72,7 @@ export async function closeDb() {
     await client.close();
     client = null;
     database = null;
+    connectPromise = null;
   }
 }
 
