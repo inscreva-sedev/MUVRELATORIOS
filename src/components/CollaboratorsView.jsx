@@ -34,12 +34,14 @@ export default function CollaboratorsView({
   }, [collaborators, search, deptFilter, statusFilter]);
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 sm:px-8 py-8 pb-28 space-y-6">
+    <div className="mx-auto max-w-[1200px] px-4 sm:px-8 py-8 pb-16 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold text-[#171a20] tracking-tight">Colaboradores</h1>
-          <p className="text-sm text-[#5c5e62] mt-1">
-            {collaborators.length} membro(s) registado(s) na organização
+          <h1 className="text-2xl sm:text-3xl font-semibold text-[#171a20] tracking-tight">
+            Colaboradores
+          </h1>
+          <p className="text-sm text-[#5c5e62] mt-0.5">
+            {collaborators.length} membro(s) na organização
           </p>
         </div>
 

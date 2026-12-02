@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, FileSpreadsheet } from 'lucide-react';
 import { api } from './api.js';
 import Navbar from './components/Navbar.jsx';
 import DashboardView from './components/DashboardView.jsx';
@@ -384,34 +383,6 @@ export default function App() {
           )}
         </main>
       )}
-
-      {/* Tesla-style Floating Bottom Action Bar ("Marcar um teste drive" inspiration) */}
-      <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-30">
-        <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-[#f4f4f4]/95 backdrop-blur-md border border-[#d9dbdd] shadow-lg">
-          <button
-            type="button"
-            onClick={() => setActivityModal({ open: true, data: null })}
-            className="inline-flex items-center gap-2 px-4 py-1.5 rounded text-xs font-medium text-[#171a20] hover:bg-white transition-colors cursor-pointer"
-          >
-            <span
-              className="w-5 h-5 rounded-full text-white flex items-center justify-center"
-              style={{ backgroundColor: settings.accent_color || '#3E6AE1' }}
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </span>
-            Registar Actividade
-          </button>
-          <span className="h-4 w-px bg-[#d9dbdd]" />
-          <button
-            type="button"
-            onClick={() => setActiveTab('reports')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium text-[#5c5e62] hover:bg-white hover:text-[#171a20] transition-colors cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            Relatório
-          </button>
-        </div>
-      </div>
 
       {/* Modals */}
       <ActivityModal
