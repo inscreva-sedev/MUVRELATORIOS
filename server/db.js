@@ -311,7 +311,7 @@ export async function seedDefaults({ force = false } = {}) {
     {
       id: 1,
       name: 'Afonso Domingos',
-      email: 'afonso.domingos@muv.pt',
+      email: 'afonso@muv.co.mz',
       role: 'Colaborador',
       department_id: 1,
       weekly_target_hours: 40,
